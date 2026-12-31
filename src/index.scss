@@ -17039,3 +17039,106 @@ html[data-theme-mode="dark"] body:has(.thb-dash.is-project-detail) ~ #neo-textur
     background: var(--b3-theme-surface-lighter);
     color: var(--b3-theme-primary);
 }
+
+/* v0.46 卡片内自定义下拉（替换原生 select） */
+.thb-cselect {
+    position: relative;
+    display: inline-flex;
+    max-width: 100%;
+}
+
+.thb-cselect.is-open {
+    z-index: 80;
+}
+
+.thb-cselect > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    font-family: inherit;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.thb-cselect__caret {
+    flex-shrink: 0;
+    margin-left: 2px;
+    font-size: 10px;
+    line-height: 1;
+    opacity: 0.55;
+}
+
+.thb-cselect__menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 128px;
+    max-width: 280px;
+    max-height: 240px;
+    overflow: auto;
+    padding: 4px;
+    box-sizing: border-box;
+    border: 1px solid var(--thb-line, rgba(127, 127, 127, 0.25));
+    border-radius: 10px;
+    background: var(--thb-bg, var(--b3-theme-background, #fff));
+    box-shadow: 0 14px 30px -14px rgba(24, 36, 72, 0.35);
+}
+
+.thb-cselect__item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 7px 10px;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--thb-text, var(--b3-theme-on-background, #333));
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.35;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.thb-cselect__item:hover {
+    color: var(--thb-accent, var(--b3-theme-primary, #3b82f6));
+    background: color-mix(in srgb, var(--thb-accent, var(--b3-theme-primary, #3b82f6)) 8%, transparent);
+}
+
+.thb-cselect__item.is-active {
+    color: var(--thb-accent, var(--b3-theme-primary, #3b82f6));
+    font-weight: 600;
+    background: color-mix(in srgb, var(--thb-accent, var(--b3-theme-primary, #3b82f6)) 8%, transparent);
+}
+
+.thb-cselect__item.is-active::after {
+    content: "✓";
+    margin-left: auto;
+    padding-left: 12px;
+    font-size: 11px;
+}
+
+.thb-inline-repeat > .thb-cselect,
+.thb-inline-repeat > .thb-cselect > button {
+    width: 100%;
+}
+
+.thb-editor__controls > .thb-cselect > .thb-select {
+    min-width: 118px;
+}
+
+.thb-card__meta > .thb-cselect > .thb-status {
+    height: 24px;
+    line-height: 22px;
+}
+
+.thb-card__tools > .thb-cselect > .thb-quick-select {
+    height: 24px;
+}
