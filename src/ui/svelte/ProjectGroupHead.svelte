@@ -3,12 +3,13 @@ import type {ProjectGroupView} from "./viewModels";
 
 interface Props {
     group: ProjectGroupView;
+    compact?: boolean;
 }
 
-let {group}: Props = $props();
+let {group, compact = true}: Props = $props();
 </script>
 
-<div class={`thb-pgroup__head is-compact${group.project ? ` is-color-${group.project.color}` : " is-ungrouped"}`}>
+<div class={`thb-pgroup__head${compact ? " is-compact" : ""}${group.project ? ` is-color-${group.project.color}` : " is-ungrouped"}`}>
     {#if group.project}
         <button
             class="thb-pgroup__main"

@@ -133,6 +133,8 @@ import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import ViewBar from "./svelte/ViewBar.svelte";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
+import EmptyState from "./svelte/EmptyState.svelte";
+import ProjectGroupHead from "./svelte/ProjectGroupHead.svelte";
 import PostponeCustom from "./svelte/PostponeCustom.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
@@ -140,7 +142,7 @@ import {createReactiveProps} from "./svelte/reactiveProps.svelte";
 import {buildInboxViewModel} from "./svelte/inboxModels";
 import {buildViewBarView, TASK_VIEW_ICONS, type ViewBarView} from "./svelte/viewBarModels";
 import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
-import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
+import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildProjectGroupView, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {ConfirmDeleteView, PostponeCustomView} from "./svelte/modalModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
@@ -2678,49 +2680,24 @@ export class DashboardView {
     }
 
     /** 项目分组标题：真实项目可点击回到父项目；未归入项目为不可点击的轻量标题。 */
-    private buildProjectGroupHead(group: TaskProjectGroup<DashboardRow>, compact = false): HTMLElement {
-        const t = this.t;
-        const head = el(
-            "div",
-            `thb-pgroup__head${compact ? " is-compact" : ""}${group.project ? ` is-color-${group.project.color}` : " is-ungrouped"}`,
-        );
-        const main = group.project ? el("button", "thb-pgroup__main") : el("div", "thb-pgroup__main");
-        if (main instanceof HTMLButtonElement && group.project) {
-            main.type = "button";
-            main.dataset.action = "open-project";
-            main.dataset.projectId = group.project.id;
-            main.title = fmt(t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: group.project.title});
-        }
-        const dot = el("span", "thb-pgroup__dot");
-        dot.setAttribute("aria-hidden", "true");
-        const name = el("span", "thb-pgroup__name", group.project ? group.project.title : t("taskGroupUngrouped", "未归入项目"));
-        main.append(dot, name);
-        head.append(main);
-        if (group.project) {
-            head.append(el("span", "thb-pgroup__pill", `↳ ${t("projectParentBadge", "父任务")}`));
-        }
-        head.append(el("span", "thb-pgroup__count", fmt(t("taskGroupCount", "{n} 项"), {n: group.rows.length})));
-        return head;
+    private appendProjectGroupHead(parent: HTMLElement, group: TaskProjectGroup<DashboardRow>, compact = false): void {
+        const instance = mount(ProjectGroupHead, {
+            target: parent,
+            props: {
+                group: buildProjectGroupView(group as TaskProjectGroup<any>, this.t),
+                compact,
+            },
+        });
+        this.rowInstances.push(instance);
     }
 
     /** 空状态：文案 + 可选的创建按钮（任务 / 习惯），点击打开快速新增弹窗并默认选中对应类型。 */
-    private buildEmptyState(text: string, showCreate = false, createKind: "task" | "habit" = "task"): HTMLElement {
-        const t = this.t;
-        const box = el("div", "thb-dash__empty");
-        box.append(el("div", "thb-dash__empty-text", text));
-        if (showCreate) {
-            const actions = el("div", "thb-dash__empty-actions");
-            const button = el("button", "thb-dash__empty-btn");
-            button.type = "button";
-            button.dataset.action = "quick-open";
-            button.dataset.kind = createKind;
-            button.textContent = createKind === "habit"
-                ? `＋ ${t("emptyCreateHabit", "创建习惯")}`
-                : `＋ ${t("emptyCreateTask", "创建任务")}`;
-            actions.append(button);
-            box.append(actions);
-        }
-        return box;
+    private appendEmptyState(parent: HTMLElement, text: string, showCreate = false, createKind: "task" | "habit" = "task"): void {
+        const instance = mount(EmptyState, {
+            target: parent,
+            props: {text, showCreate, createKind, t: this.t},
+        });
+        this.rowInstances.push(instance);
     }
 
     /** 六视图共用出口：列表 / 看板 / 四象限 / 日历 / 时间线 / 表格都只读同一批 rows。 */
@@ -2741,7 +2718,7 @@ export class DashboardView {
         } else if (view === "week") {
             this.appendWeekView(container);
         } else if (list.length === 0 && view !== "timeline") {
-            container.append(this.buildEmptyState(emptyText, showCreate));
+            this.appendEmptyState(container, emptyText, showCreate);
         } else if (view === "table") {
             this.appendTableView(container, list, groups);
         } else if (view === "timeline") {
@@ -2758,7 +2735,8 @@ export class DashboardView {
                 for (const row of group.rows) {
                     this.appendTaskRow(body, row, {hideProject: true});
                 }
-                section.append(this.buildProjectGroupHead(group), body);
+                this.appendProjectGroupHead(section, group);
+                section.append(body);
                 fragment.append(section);
             }
             container.append(fragment);
@@ -2957,7 +2935,7 @@ export class DashboardView {
                     const text = emptyAll
                         ? t("emptyAll", "还没有任务或习惯块，点击右上角「快速新增」，或在文档里输入 /任务 或 /习惯 新建一个")
                         : t("emptyHabits", "还没有习惯块，点击右上角「快速新增」或在文档里输入 /习惯 新建一个");
-                    this.listEl.append(this.buildEmptyState(text, list.length === 0, "habit"));
+                    this.appendEmptyState(this.listEl, text, list.length === 0, "habit");
                 } else {
                     for (const row of list) {
                         this.appendHabitRow(this.listEl, row);
@@ -3473,7 +3451,7 @@ export class DashboardView {
     private appendTimelineView(parent: HTMLElement, rows: DashboardRow[], showCreate: boolean): void {
         const today = todayISO();
         if (rows.length === 0) {
-            parent.append(this.buildEmptyState(this.t("emptyTasks", "没有符合条件的任务"), showCreate));
+            this.appendEmptyState(parent, this.t("emptyTasks", "没有符合条件的任务"), showCreate);
             return;
         }
         const model = buildTimelineViewModel(
