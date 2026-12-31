@@ -131,9 +131,8 @@ import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import ViewBar from "./svelte/ViewBar.svelte";
 import AiView from "./svelte/AiView.svelte";
-import PomodoroSettings from "./svelte/PomodoroSettings.svelte";
 import FocusModal from "./svelte/FocusModal.svelte";
-import ReminderSettings from "./svelte/ReminderSettings.svelte";
+import SettingsModal from "./svelte/SettingsModal.svelte";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
@@ -365,6 +364,7 @@ export class DashboardView {
     private postponeInstance: Record<string, any> | null = null;
     private settingsExtraInstances: Record<string, any>[] = [];
     private focusModalInstance: Record<string, any> | null = null;
+    private settingsModalInstance: Record<string, any> | null = null;
     private headerInstance: Record<string, any> | null = null;
     private footerInstance: Record<string, any> | null = null;
     private footerAnchor: Comment | null = null;
@@ -817,65 +817,62 @@ export class DashboardView {
         if (oldBody) {
             this.settingsScrollTop = oldBody.scrollTop;
         }
+        if (this.settingsModalInstance) {
+            void unmount(this.settingsModalInstance);
+            this.settingsModalInstance = null;
+        }
         this.container.querySelectorAll(".thb-settings-modal").forEach((node) => node.remove());
         if (!this.settingsOpen || this.embed) {
             this.settingsJumpTarget = null;
             return;
         }
-        const t = this.t;
-        const overlay = el("div", "thb-modal thb-settings thb-settings-modal");
-        overlay.dataset.role = "settings-modal";
-        const panel = el("div", "thb-settings__panel");
-        const head = el("div", "thb-settings__head");
-        const titles = el("div", "thb-settings__titles");
-        titles.append(
-            el("div", "thb-settings__title", `⚙ ${t("settingsTitle", "设置")}`),
-            el("div", "thb-settings__sub", t("settingsSubtitle", "统一管理桌面提醒、飞书日程 / 任务、番茄钟与杂项")),
-        );
-        const close = el("button", "thb-settings__close", "×");
-        close.type = "button";
-        close.dataset.action = "settings-close";
-        close.title = t("settingsClose", "关闭设置");
-        close.setAttribute("aria-label", t("settingsClose", "关闭设置"));
-        head.append(titles, close);
-
-        // 同一滚动窗口内的分区导航（锚点定位，不切换页面，三块设置始终同时保留）
-        const nav = el("nav", "thb-settings__jump");
-        nav.setAttribute("aria-label", t("settingsNavLabel", "设置分区"));
-        const pages: [SettingsPage, string][] = [
-            ["reminder", `🔔 ${t("settingsTabReminder", "提醒")}`],
-            ["feishu", `📅 ${t("settingsTabFeishu", "飞书提醒")}`],
-            ["pomodoro", `🍅 ${t("settingsTabPomodoro", "番茄钟")}`],
-            ["misc", `🧩 ${t("settingsTabMisc", "杂项")}`],
-        ];
-        for (const [key, label] of pages) {
-            const link = el("button", `thb-settings__jump-link${this.settingsPage === key ? " is-active" : ""}`, label);
-            link.type = "button";
-            link.dataset.action = "settings-jump";
-            link.dataset.page = key;
-            nav.append(link);
-        }
-
-        const body = el("div", "thb-settings__body");
-        const sections = el("div", "thb-settings__sections");
-        const addSection = (key: SettingsPage, content: HTMLElement): void => {
-            const section = el("section", "thb-settings-section");
-            section.dataset.settingsSection = key;
-            section.append(content);
-            sections.append(section);
+        const settings = this.deps.getSettings();
+        const feishu = settings.feishu;
+        const status = this.deps.getFeishuStatus?.() ?? {
+            enabled: feishu.enabled,
+            authorized: Boolean(feishu.appId && feishu.appSecret),
+            syncing: false,
+            lastSyncAt: 0,
+            lastError: "",
+            taskCount: 0,
+            eventCount: 0,
         };
-        // v0.26.1：三块设置在同一窗口内连续展示，不再按分页替换内容
-        const reminderHost = document.createElement("div");
-        const reminderInstance = mount(ReminderSettings, {
-            target: reminderHost,
+        this.settingsModalInstance = mount(SettingsModal, {
+            target: this.container,
             props: {
-                settings: {
-                    reminderEnabled: this.deps.getSettings().reminderEnabled,
-                    reminderTime: this.deps.getSettings().reminderTime,
-                    reminderLeadDays: this.deps.getSettings().reminderLeadDays,
+                t: this.t,
+                page: this.settingsPage,
+                reminder: {
+                    reminderEnabled: settings.reminderEnabled,
+                    reminderTime: settings.reminderTime,
+                    reminderLeadDays: settings.reminderLeadDays,
                 },
                 permission: this.deps.getDesktopPermission?.() ?? "unsupported",
-                t: this.t,
+                pomodoro: normalizePomodoroSettings(settings.pomodoro),
+                misc: {
+                    noDoc: settings.quickAddWriteToDocument !== true,
+                    mode: settings.quickAddDocMode,
+                    docSearch: this.miscDocSearch,
+                    loadingDocs: this.miscLoadingDocs,
+                },
+                feishu: {
+                    enabled: feishu.enabled,
+                    appId: feishu.appId,
+                    appSecret: feishu.appSecret,
+                    reminderTime: feishu.reminderTime,
+                    leadMinutes: feishu.leadMinutes,
+                    includeTasks: feishu.includeTasks,
+                    includeOverdue: feishu.includeOverdue,
+                    includeHabits: feishu.includeHabits,
+                },
+                status: {
+                    authorized: Boolean(status.authorized),
+                    syncing: Boolean(status.syncing),
+                    lastSyncAt: Number(status.lastSyncAt || 0),
+                    lastError: String(status.lastError || ""),
+                    taskCount: Number(status.taskCount || 0),
+                    eventCount: Number(status.eventCount || 0),
+                },
                 onLeadChange: (days: number) => {
                     void this.deps.updateSettings({reminderLeadDays: days}).catch((error) => {
                         showMessage((error as {msg?: string})?.msg || this.t("saveFailed", "保存失败"), 4000, "error");
@@ -883,23 +880,12 @@ export class DashboardView {
                 },
             },
         });
-        this.settingsExtraInstances.push(reminderInstance);
-        addSection("reminder", reminderHost);
-        addSection("feishu", this.buildFeishuSettingsPage());
-        const pomoHost = document.createElement("div");
-        const pomoInstance = mount(PomodoroSettings, {
-            target: pomoHost,
-            props: {
-                pomo: normalizePomodoroSettings(this.deps.getSettings().pomodoro),
-                t: this.t,
-            },
-        });
-        this.settingsExtraInstances.push(pomoInstance);
-        addSection("pomodoro", pomoHost);
-        addSection("misc", this.buildMiscSettingsPage());
-        const tailSpacer = el("div", "thb-settings__tail-spacer");
-        tailSpacer.setAttribute("aria-hidden", "true");
-        body.append(sections, tailSpacer);
+        const body = this.container.querySelector<HTMLElement>(".thb-settings-modal .thb-settings__body");
+        const sections = body?.querySelector<HTMLElement>(".thb-settings__sections");
+        const tailSpacer = body?.querySelector<HTMLElement>(".thb-settings__tail-spacer");
+        if (!body || !sections || !tailSpacer) {
+            return;
+        }
         body.addEventListener("scroll", () => {
             this.settingsScrollTop = body.scrollTop;
             if (this.settingsJumpHoldPage && performance.now() < this.settingsJumpHoldUntil) {
@@ -909,20 +895,6 @@ export class DashboardView {
             this.settingsJumpHoldPage = null;
             this.syncSettingsJumpActive(body);
         });
-        // 固定底栏：保存设置始终可见，不随设置内容滚动（v0.29 不再上传 ICS）
-        const foot = el("div", "thb-settings__foot");
-        const footCopy = el("div", "thb-settings__foot-copy");
-        footCopy.append(
-            el("div", "thb-settings__foot-title", `⚙ ${t("settingsSaveFooterTitle", "设置")}`),
-            el("div", "thb-settings__foot-hint", t("settingsSaveFooterHint", "保存飞书提醒配置；桌面提醒、杂项与番茄钟会自动保存")),
-        );
-        const footSave = el("button", "thb-btn thb-btn--primary thb-settings__foot-save", `💾 ${t("settingsSave", "保存设置")}`);
-        footSave.type = "button";
-        footSave.dataset.action = "settings-save";
-        foot.append(footCopy, footSave);
-        panel.append(head, nav, body, foot);
-        overlay.append(panel);
-        this.container.append(overlay);
         this.updateMiscDocResults();
         this.sizeSettingsTailSpacer(body, sections, tailSpacer);
 
@@ -1010,249 +982,6 @@ export class DashboardView {
         body.closest(".thb-settings__panel")?.querySelectorAll<HTMLElement>(".thb-settings__jump-link").forEach((link) => {
             link.classList.toggle("is-active", link.dataset.page === active);
         });
-    }
-
-    /** 设置弹窗 · 桌面提醒分页：原头部提醒开关与提醒设置浮层完整迁入。 */
-    /** v0.33 设置弹窗 · 杂项：快速新增默认只存插件数据，可改为写入收件箱 / 每日日记 / 指定文档。 */
-    private buildMiscSettingsPage(): HTMLElement {
-        const t = this.t;
-        const settings = this.deps.getSettings();
-        const noDoc = settings.quickAddWriteToDocument !== true;
-        const page = el("div", "thb-settings-page thb-settings-misc");
-        const card = el("section", "thb-settings-card");
-        const head = el("div", "thb-settings-card__head");
-        head.append(
-            el("div", "thb-settings-card__title", `🧩 ${t("settingsMiscTitle", "杂项")}`),
-            el("div", "thb-settings-card__desc", t("settingsMiscDesc", "快速新增的默认写入行为")),
-        );
-        card.append(head);
-
-        const toggleRow = el("label", "thb-settings-switch");
-        const noDocBox = document.createElement("input");
-        noDocBox.type = "checkbox";
-        noDocBox.dataset.miscField = "noDoc";
-        noDocBox.checked = noDoc;
-        const toggleCopy = el("span", "thb-settings-switch__copy");
-        toggleCopy.append(
-            el("span", "thb-settings-switch__label", t("quickAddNoWriteDoc", "不写入文档，仅保存在插件数据")),
-            el("span", "thb-settings-switch__desc", t("settingsMiscNoDocHint", "默认开启：快速新增的任务和习惯只保存在插件数据中，不会改动任何文档。")),
-        );
-        toggleRow.append(noDocBox, toggleCopy);
-        card.append(toggleRow);
-
-        const target = el("div", `thb-qa-target thb-settings-misc__target${noDoc ? " is-disabled" : ""}`);
-        target.dataset.miscTarget = "1";
-        target.append(el("span", "thb-form-row__label", t("quickAddTargetDoc", "添加到文档")));
-        const seg = el("div", "thb-seg thb-seg--editor thb-qa-target__seg");
-        const modes: Array<[QuickAddDocMode, string]> = [
-            ["inbox", t("quickAddTargetInbox", "收件箱")],
-            ["daily", t("quickAddTargetDaily", "每日日记")],
-            ["doc", t("quickAddTargetPickedDoc", "指定文档")],
-        ];
-        for (const [mode, label] of modes) {
-            const button = el("button", `thb-seg__btn${settings.quickAddDocMode === mode ? " is-active" : ""}`, label);
-            button.type = "button";
-            button.dataset.action = "misc-target";
-            button.dataset.mode = mode;
-            button.disabled = noDoc;
-            seg.append(button);
-        }
-        target.append(seg);
-
-        const inboxPanel = el("div", "thb-form-hint", t("quickAddInboxHint", "自动写入「任务与习惯收件箱」，文档不存在时会自动创建。"));
-        inboxPanel.dataset.miscTargetPanel = "inbox";
-        inboxPanel.hidden = settings.quickAddDocMode !== "inbox";
-        const dailyPanel = el("div", "thb-form-hint", t("quickAddDailyHint", "写入当前日记笔记本的今日日记，没有时会自动创建。"));
-        dailyPanel.dataset.miscTargetPanel = "daily";
-        dailyPanel.hidden = settings.quickAddDocMode !== "daily";
-
-        const docPanel = el("div", "thb-qa-doc");
-        docPanel.dataset.miscTargetPanel = "doc";
-        docPanel.hidden = settings.quickAddDocMode !== "doc";
-        const docSearch = document.createElement("input");
-        docSearch.type = "search";
-        docSearch.className = "b3-text-field thb-input thb-qa-doc__search";
-        docSearch.dataset.miscDocSearch = "1";
-        docSearch.placeholder = t("quickAddDocSearchPlaceholder", "搜索文档标题或路径…");
-        docSearch.value = this.miscDocSearch;
-        docSearch.disabled = noDoc || this.miscLoadingDocs;
-        const docStatus = el("div", "thb-form-hint thb-qa-doc__status");
-        docStatus.dataset.miscDocStatus = "1";
-        docStatus.textContent = this.miscLoadingDocs
-            ? t("loading", "正在加载…")
-            : t("quickAddDocSearchHint", "输入关键词搜索文档");
-        const docResults = el("div", "thb-qa-doc__results");
-        docResults.dataset.miscDocResults = "1";
-        docResults.hidden = true;
-        docPanel.append(docSearch, docStatus, docResults);
-        target.append(inboxPanel, dailyPanel, docPanel);
-        card.append(target);
-        card.append(el("div", "thb-settings-hint", t("settingsMiscHint", "杂项配置会自动保存；关闭“不写入文档”后，快速新增会按所选位置写入文档。")));
-        page.append(card);
-        return page;
-    }
-
-    /** v0.30 设置弹窗 · 飞书提醒：App 凭证、OAuth 授权、提醒时间与同步范围。 */
-    private buildFeishuSettingsPage(): HTMLElement {
-        const t = this.t;
-        const feishu = this.deps.getSettings().feishu;
-        const status = this.deps.getFeishuStatus?.() ?? {
-            enabled: feishu.enabled,
-            authorized: Boolean(feishu.appId && feishu.appSecret),
-            syncing: false,
-            lastSyncAt: 0,
-            lastError: "",
-            taskCount: 0,
-            eventCount: 0,
-        };
-        const page = el("div", "thb-settings-page thb-settings-feishu");
-        const card = el("section", "thb-settings-card");
-        const head = el("div", "thb-settings-card__head");
-        head.append(
-            el("div", "thb-settings-card__title", `📅 ${t("feishuCardTitle", "飞书日程 / 任务")}`),
-            el("div", "thb-settings-card__desc", t("feishuCardDesc", "任务写入飞书任务，习惯写入飞书日程（每日重复）；由飞书到点提醒，不依赖电脑开机")),
-        );
-        card.append(head);
-
-        const summary = el("div", `thb-settings-status thb-feishu-summary${status.authorized ? " is-configured" : ""}`);
-        let summaryText = status.authorized
-            ? fmt(t("feishuStatusReady", "已配置 · 已同步 {tasks} 个任务 / {events} 个日程"), {
-                tasks: status.taskCount,
-                events: status.eventCount,
-            })
-            : t("feishuStatusMissing", "尚未配置 · 填写应用凭证后自动开始同步");
-        if (status.authorized && status.lastSyncAt > 0) {
-            const date = new Date(status.lastSyncAt);
-            const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-            summaryText += ` · ${fmt(t("feishuLastSync", "最近同步 {time}"), {time})}`;
-        }
-        if (status.syncing) {
-            summaryText += ` · ${t("feishuSyncing", "同步中…")}`;
-        }
-        summary.append(el("span", "thb-settings-status__dot"), el("span", "", summaryText));
-        if (status.lastError) {
-            summary.title = status.lastError;
-        }
-        card.append(summary);
-
-        const toggleRow = el("label", "thb-settings-switch");
-        const enabledBox = document.createElement("input");
-        enabledBox.type = "checkbox";
-        enabledBox.dataset.feishuField = "enabled";
-        enabledBox.checked = feishu.enabled;
-        const toggleCopy = el("span", "thb-settings-switch__copy");
-        toggleCopy.append(
-            el("span", "thb-settings-switch__label", t("feishuEnabledLabel", "启用飞书提醒")),
-            el("span", "thb-settings-switch__desc", t("feishuEnabledDesc", "自动把未完成任务同步为飞书任务、活跃习惯同步为每日飞书日程；关闭后会清理本插件创建的飞书条目")),
-        );
-        toggleRow.append(enabledBox, toggleCopy);
-        card.append(toggleRow);
-
-        const rows = el("div", "thb-settings-rows thb-feishu-rows");
-        const addInputRow = (field: keyof FeishuSettings, label: string, options: {
-            type?: string;
-            placeholder?: string;
-            hint?: string;
-            value?: string;
-            min?: string;
-            max?: string;
-            step?: string;
-            autocomplete?: string;
-        } = {}): void => {
-            const row = el("label", "thb-settings-row thb-feishu-row--wide");
-            const input = document.createElement("input");
-            input.type = options.type ?? "text";
-            input.className = "b3-text-field thb-input thb-settings-row__control";
-            input.dataset.feishuField = String(field);
-            input.placeholder = options.placeholder ?? "";
-            input.value = options.value ?? String(feishu[field] ?? "");
-            input.spellcheck = false;
-            input.autocomplete = (options.autocomplete ?? "off") as AutoFill;
-            if (options.min !== undefined) input.min = options.min;
-            if (options.max !== undefined) input.max = options.max;
-            if (options.step !== undefined) input.step = options.step;
-            row.append(el("span", "thb-settings-row__label", label), input);
-            if (options.hint) {
-                row.append(el("span", "thb-settings-row__hint", options.hint));
-            }
-            rows.append(row);
-        };
-
-        addInputRow("appId", `${t("feishuAppIdLabel", "App ID")} *`, {
-            placeholder: t("feishuAppIdPlaceholder", "cli_xxxxxxxxxxxxxxxx"),
-            hint: t("feishuAppIdHint", "飞书开放平台 → 应用 → 凭证与基础信息"),
-        });
-        addInputRow("appSecret", `${t("feishuAppSecretLabel", "App Secret")} *`, {
-            type: "password",
-            placeholder: t("feishuAppSecretPlaceholder", "应用凭证 App Secret"),
-            hint: t("feishuAppSecretHint", "仅保存在本机插件设置中，不会上传到第三方"),
-            autocomplete: "new-password",
-        });
-        addInputRow("reminderTime", t("feishuTimeLabel", "每天提醒时间"), {
-            type: "time",
-            step: "60",
-            hint: t("feishuTimeHint", "任务单独设置了提醒时间时优先使用该时间；未设置的任务以当天该时刻为截止时间，习惯以该时刻开始每日日程"),
-        });
-        addInputRow("leadMinutes", t("feishuLeadLabel", "提前提醒分钟数"), {
-            type: "number",
-            min: "0",
-            max: "1440",
-            step: "1",
-            hint: t("feishuLeadHint", "提前多少分钟由飞书提醒；0 表示准点提醒"),
-        });
-        card.append(rows);
-
-        const switchGrid = el("div", "thb-bot-switches thb-feishu-switches");
-        const addSwitch = (field: keyof FeishuSettings, label: string, desc: string, checked: boolean): void => {
-            const wrap = el("label", "thb-settings-switch thb-bot-switch");
-            const box = document.createElement("input");
-            box.type = "checkbox";
-            box.dataset.feishuField = String(field);
-            box.checked = checked;
-            const copy = el("span", "thb-settings-switch__copy");
-            copy.append(el("span", "thb-settings-switch__label", label), el("span", "thb-settings-switch__desc", desc));
-            wrap.append(box, copy);
-            switchGrid.append(wrap);
-        };
-        addSwitch("includeTasks", t("feishuIncludeTasks", "任务截止提醒"), t("feishuIncludeTasksDesc", "今天及未来到期的待办任务 → 飞书任务"), feishu.includeTasks);
-        addSwitch("includeOverdue", t("feishuIncludeOverdue", "逾期任务提醒"), t("feishuIncludeOverdueDesc", "已过期仍未完成的任务 → 飞书任务"), feishu.includeOverdue);
-        addSwitch("includeHabits", t("feishuIncludeHabits", "习惯打卡提醒"), t("feishuIncludeHabitsDesc", "活跃习惯 → 飞书日程，每天重复提醒"), feishu.includeHabits);
-        card.append(switchGrid);
-
-        const authBlock = el("div", "thb-feishu-auth");
-        const authTitle = el("div", "thb-feishu-auth__title", `🔐 ${t("feishuAppIdentityTitle", "应用身份自动同步")}`);
-        const authHint = el("div", "thb-settings-hint", t(
-            "feishuAppIdentityHint",
-            "本插件使用飞书自建应用的「应用身份」自动同步，无需扫码或粘贴授权码。保存 App ID / App Secret 后，会自动获取应用令牌、找到你的飞书账号，并把任务和习惯同步过去；接收人首次会收到日程邀请，接受后即可在飞书日历中查看。",
-        ));
-        authBlock.append(authTitle, authHint);
-        card.append(authBlock);
-
-        const actions = el("div", "thb-settings-card__actions");
-        const syncNow = el("button", "thb-btn thb-btn--soft", `🔄 ${t("feishuSyncNow", "立即同步")}`);
-        syncNow.type = "button";
-        syncNow.dataset.action = "feishu-sync-now";
-        const clearAll = el("button", "thb-btn thb-btn--soft", `🧹 ${t("feishuClear", "清理飞书提醒")}`);
-        clearAll.type = "button";
-        clearAll.dataset.action = "feishu-clear";
-        const syncStatus = el("span", "thb-bot-test-status");
-        syncStatus.dataset.role = "feishu-sync-status";
-        actions.append(syncNow, clearAll, syncStatus);
-        card.append(actions);
-
-        const fold = el("details", "thb-settings-fold thb-bot-guide");
-        const summaryEl = document.createElement("summary");
-        summaryEl.textContent = t("feishuGuideFold", "飞书应用怎么创建？权限与同步说明");
-        const guide = el("div", "thb-settings-hint thb-bot-guide__body thb-feishu-guide");
-        guide.textContent = t(
-            "feishuGuideText",
-            "1. 打开飞书开放平台（open.feishu.cn/app）创建企业自建应用；2. 在「权限管理 → 应用身份权限」开通 task:task:write、calendar:calendar、calendar:calendar:readonly、contact:contact.base:readonly；3. 在应用能力中启用机器人，并把应用发布到最新版本；4. 在「可用范围」中至少包含你自己；5. 回到这里填写 App ID / App Secret 并保存。同步后：待办任务进入飞书「任务」，到期前按提前分钟数提醒；习惯进入飞书「日程」并按每天重复提醒，首次需在飞书接受一次日历邀请；之后即使思源或电脑关闭，飞书仍会按时提醒。手机上只需打开飞书通知权限。",
-        );
-        fold.append(summaryEl, guide);
-        card.append(fold);
-
-        page.append(card);
-        return page;
     }
 
     /** 文档内嵌的任务视图块：只保留标题、状态筛选、六视图切换条和共享视图主体。 */
@@ -2371,6 +2100,10 @@ export class DashboardView {
         if (this.focusModalInstance) {
             void unmount(this.focusModalInstance);
             this.focusModalInstance = null;
+        }
+        if (this.settingsModalInstance) {
+            void unmount(this.settingsModalInstance);
+            this.settingsModalInstance = null;
         }
         this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
