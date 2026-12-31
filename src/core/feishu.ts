@@ -113,6 +113,25 @@ export const normalizeFeishuSettings = (input: unknown): FeishuSettings => {
     };
 };
 
+/** 飞书开放平台拒绝访问（21001 / platform policy），此时远程清理与同步都无法继续。 */
+export const isFeishuPlatformPolicyError = (error: unknown): boolean => {
+    if (!error || typeof error !== "object") {
+        return false;
+    }
+    const err = error as {code?: unknown; msg?: unknown; message?: unknown};
+    const code = Number(err.code);
+    const text = `${typeof err.msg === "string" ? err.msg : ""} ${typeof err.message === "string" ? err.message : ""}`;
+    return code === 21001 || /platform policy|违反平台策略|平台策略/i.test(text);
+};
+
+/** 无法再调用飞书清理远程条目时，仍允许把本地同步记录清掉并关闭提醒，避免反复报错。 */
+export const shouldClearFeishuLocally = (error: unknown): boolean => {
+    if (!error || typeof error !== "object") {
+        return false;
+    }
+    return (error as {authRequired?: unknown}).authRequired === true || isFeishuPlatformPolicyError(error);
+};
+
 export const isValidFeishuAppId = (value: unknown): boolean =>
     typeof value === "string" && /^cli_[A-Za-z0-9_-]{6,}$/.test(value.trim());
 

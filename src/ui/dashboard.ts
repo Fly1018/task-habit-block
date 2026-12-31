@@ -179,7 +179,7 @@ export interface DashboardDeps {
     feishuBeginAuth?: (input: {appId: string; appSecret: string; redirectUri: string}) => Promise<string>;
     feishuAuthorize?: (input: {appId: string; appSecret: string; redirectUri: string; code: string}) => Promise<void>;
     feishuSyncNow?: () => Promise<void>;
-    feishuClear?: () => Promise<void>;
+    feishuClear?: () => Promise<{remoteCleared?: boolean; warning?: string} | void>;
     getFeishuStatus?: () => {
         enabled: boolean;
         authorized: boolean;
@@ -4725,7 +4725,7 @@ export class DashboardView {
             this.setFeishuStatus("feishu-sync-status", t("feishuUnavailable", "当前环境暂不支持飞书授权"), "error");
             return;
         }
-        if (!window.confirm(t("feishuClearConfirm", "确定删除本插件在飞书创建的任务与日程吗？"))) {
+        if (!window.confirm(t("feishuClearConfirm", "确定删除本插件在飞书创建的任务与日程，并关闭飞书提醒吗？"))) {
             return;
         }
         const button = target as HTMLButtonElement;
@@ -4734,9 +4734,15 @@ export class DashboardView {
         button.textContent = `⏳ ${t("feishuClearing", "正在清理…")}`;
         this.setFeishuStatus("feishu-sync-status", `⏳ ${t("feishuClearing", "正在清理…")}`);
         try {
-            await this.deps.feishuClear();
-            showMessage(t("feishuCleared", "已清理本插件创建的飞书提醒"), 3000, "info");
+            const result = await this.deps.feishuClear();
+            const warning = result && typeof result === "object" ? result.warning ?? "" : "";
             this.renderSettingsModal();
+            if (warning) {
+                showMessage(warning, 6500, "info");
+                this.setFeishuStatus("feishu-sync-status", warning);
+            } else {
+                showMessage(t("feishuCleared", "已清理本插件创建的飞书提醒并关闭自动同步"), 3500, "info");
+            }
         } catch (error) {
             const message = this.errorText(error, t("feishuClearFailed", "清理飞书提醒失败"));
             showMessage(message, 5000, "error");

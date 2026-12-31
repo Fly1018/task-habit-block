@@ -14,10 +14,12 @@ import {
     feishuTokenRequest,
     isValidFeishuAppId,
     isValidFeishuOpenId,
+    isFeishuPlatformPolicyError,
     normalizeFeishuSettings,
     normalizeFeishuSyncState,
     parseFeishuTenantTokenResponse,
     parseFeishuTokenResponse,
+    shouldClearFeishuLocally,
     type FeishuPlanRow,
 } from "../src/core/feishu";
 import {normalizeData} from "../src/core/model";
@@ -84,6 +86,16 @@ describe("飞书设置与 OAuth 纯函数", () => {
         assert.equal(isValidFeishuAppId("cli_a1b2c3d4e5"), true);
         assert.equal(isValidFeishuAppId("bad"), false);
         assert.equal(isValidFeishuAppId(""), false);
+    });
+
+    it("识别平台策略拒绝与需要本地兜底清理的飞书错误", () => {
+        assert.equal(isFeishuPlatformPolicyError({code: 21001, msg: "Access denied due to platform policy."}), true);
+        assert.equal(isFeishuPlatformPolicyError({msg: "Access denied due to platform policy."}), true);
+        assert.equal(isFeishuPlatformPolicyError({code: 1470403, msg: "缺少权限"}), false);
+        assert.equal(isFeishuPlatformPolicyError(undefined), false);
+        assert.equal(shouldClearFeishuLocally({code: 21001, msg: "Access denied due to platform policy."}), true);
+        assert.equal(shouldClearFeishuLocally({authRequired: true, msg: "尚未完成飞书授权"}), true);
+        assert.equal(shouldClearFeishuLocally({msg: "请求飞书失败：timeout"}), false);
     });
 
     it("从完整回调链接、query 片段或裸 code 中提取授权码", () => {

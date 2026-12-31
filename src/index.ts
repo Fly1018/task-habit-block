@@ -19,6 +19,7 @@ import {
     normalizeFeishuSyncState,
     parseFeishuTenantTokenResponse,
     parseFeishuTokenResponse,
+    shouldClearFeishuLocally,
     type FeishuHttpResult,
     type FeishuSyncPlan,
     type FeishuSyncState,
@@ -2475,25 +2476,53 @@ export default class TaskHabitBlockPlugin extends Plugin {
         await this.syncFeishu();
     }
 
-    /** 清理本插件在飞书创建过的任务与日程。 */
-    private async clearFeishuSynced(): Promise<void> {
+    private async disableFeishuAfterClear(): Promise<void> {
+        if (this.settings.feishu.enabled) {
+            await this.persistFeishuSettings({...this.settings.feishu, enabled: false});
+        }
+    }
+
+    /** 清理成功后重置本地状态，并关闭自动同步，避免下次定时同步又把提醒建回来。 */
+    private async resetFeishuLocalState(): Promise<void> {
+        this.feishuState = {tasks: {}, events: {}, lastSyncAt: Date.now()};
+        this.feishuTenantToken = "";
+        this.feishuTenantTokenExpiresAt = 0;
+        this.feishuTenantTokenKey = "";
+        await this.saveFeishuState();
+        await this.disableFeishuAfterClear();
+    }
+
+    /** 清理本插件在飞书创建过的任务与日程；平台拒绝访问时退回清理本地记录。 */
+    private async clearFeishuSynced(): Promise<{remoteCleared: boolean; warning?: string}> {
         if (this.feishuSyncing) {
             throw {msg: "飞书同步进行中，请稍候"};
         }
-        if (!this.hasFeishuSyncedItems()) {
-            return;
-        }
-        if (!this.hasFeishuAuth()) {
-            throw {msg: "尚未完成飞书授权，无法清理", authRequired: true};
+        const remoteCount = Object.keys(this.feishuState.tasks).length + Object.keys(this.feishuState.events).length;
+        if (remoteCount === 0) {
+            await this.resetFeishuLocalState();
+            return {remoteCleared: true};
         }
         this.feishuSyncing = true;
         try {
+            if (!this.hasFeishuAuth()) {
+                throw {msg: "尚未配置飞书应用凭证", authRequired: true};
+            }
             const accessToken = await this.ensureFeishuAccessToken();
             await this.syncFeishuContent(accessToken, {tasks: [], events: []});
-            this.feishuState.lastSyncAt = Date.now();
-            delete this.feishuState.lastError;
-            await this.saveFeishuState();
+            await this.resetFeishuLocalState();
+            this.feishuRetryAfter = 0;
+            return {remoteCleared: true};
         } catch (error) {
+            if (shouldClearFeishuLocally(error)) {
+                const remaining = Object.keys(this.feishuState.tasks).length + Object.keys(this.feishuState.events).length;
+                const warning = fmt(
+                    this.t("feishuClearLocalOnly", "飞书拒绝访问（平台策略或授权失效），未能删除飞书里的 {n} 个条目；已清除本地同步记录并关闭飞书提醒，可在飞书 App 中手动删除残留条目。"),
+                    {n: remaining || remoteCount},
+                );
+                await this.resetFeishuLocalState();
+                this.feishuRetryAfter = 0;
+                return {remoteCleared: false, warning};
+            }
             const err = error as {msg?: string};
             this.feishuState.lastError = err.msg || "清理飞书提醒失败";
             await this.saveFeishuState();
