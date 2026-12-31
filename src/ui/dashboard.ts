@@ -64,7 +64,6 @@ import {
     isTaskGroupMode,
     isTaskSortCriterionKey,
     isTaskViewMode,
-    monthGridDays,
     monthKeyOf,
     moveTaskSortCriterion,
     normalizeEnabledTaskViews,
@@ -130,6 +129,7 @@ import {
 } from "./dashboardExt";
 import {ICON_REFRESH, iconSpan} from "./icons";
 import BulkBar from "./svelte/BulkBar.svelte";
+import CalendarView from "./svelte/CalendarView.svelte";
 import DashboardFilters from "./svelte/DashboardFilters.svelte";
 import DashboardHeader from "./svelte/DashboardHeader.svelte";
 import DashboardSubTabs from "./svelte/DashboardSubTabs.svelte";
@@ -143,7 +143,7 @@ import TaskCard from "./svelte/TaskCard.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
-import {buildKanbanColumns, buildMatrixCells, buildWeekViewModel} from "./svelte/viewModels";
+import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     dueText,
@@ -3039,9 +3039,7 @@ export class DashboardView {
     ): void {
         const groups = this.taskProjectGroups(list);
         if (view === "calendar") {
-            const cal = this.buildCalendarView(list);
-            container.append(cal);
-            this.restoreCalendarScroll(cal);
+            this.appendCalendarView(container, list);
         } else if (view === "kanban") {
             this.appendKanbanView(container, list);
         } else if (view === "matrix") {
@@ -4646,6 +4644,42 @@ export class DashboardView {
         this.rowInstances.push(instance);
     }
 
+    private appendCalendarView(parent: HTMLElement, rows: DashboardRow[]): void {
+        const t = this.t;
+        const today = todayISO();
+        const monthKey = /^\d{4}-\d{2}$/.test(this.calendarMonth) ? this.calendarMonth : monthKeyOf(today);
+        let selected = isValidISO(this.calendarSelected) ? this.calendarSelected : today;
+        if (monthKeyOf(selected) !== monthKey) {
+            selected = monthKeyOf(today) === monthKey ? today : `${monthKey}-01`;
+        }
+        this.calendarSelected = selected;
+        const projects = this.deps.getSettings().projects;
+        const model = buildCalendarViewModel({
+            rows,
+            projects,
+            groupRows: (items) => this.taskProjectGroups(items as DashboardRow[]),
+            today,
+            monthKey,
+            selected,
+            t,
+        });
+        const instance = mount(CalendarView, {
+            target: parent,
+            props: {
+                model,
+                projects,
+                today,
+                busyIds: Array.from(this.busy),
+                t,
+            },
+        });
+        this.rowInstances.push(instance);
+        const cal = parent.querySelector<HTMLElement>(".thb-cal");
+        if (cal) {
+            this.restoreCalendarScroll(cal);
+        }
+    }
+
     private appendWeekView(parent: HTMLElement): void {
         const today = todayISO();
         const data = this.weekViewData();
@@ -5332,189 +5366,6 @@ export class DashboardView {
             }
         }
         cal.scrollTop = Math.max(0, Math.min(max, this.calendarScrollTop));
-    }
-
-    private buildCalendarView(rows: DashboardRow[]): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const monthKey = /^\d{4}-\d{2}$/.test(this.calendarMonth) ? this.calendarMonth : monthKeyOf(today);
-        const days = monthGridDays(monthKey);
-        const wrap = el("section", "thb-cal");
-        const byDate = new Map<string, DashboardRow[]>();
-        for (const row of rows) {
-            const due = row.data.due;
-            if (!due) {
-                continue;
-            }
-            const bucket = byDate.get(due);
-            if (bucket) {
-                bucket.push(row);
-            } else {
-                byDate.set(due, [row]);
-            }
-        }
-
-        let selected = isValidISO(this.calendarSelected) ? this.calendarSelected : today;
-        if (monthKeyOf(selected) !== monthKey) {
-            selected = monthKeyOf(today) === monthKey ? today : `${monthKey}-01`;
-        }
-        this.calendarSelected = selected;
-
-        const toolbar = el("div", "thb-cal__bar");
-        const heading = el("div", "thb-cal__heading");
-        const year = Number(monthKey.slice(0, 4));
-        const month = Number(monthKey.slice(5, 7));
-        heading.append(
-            el("span", "thb-cal__month", fmt(t("calendarMonthLabel", "{year} 年 {month} 月"), {year, month})),
-            el("span", "thb-cal__month-count", fmt(t("weekDayCount", "{n} 项"), {
-                n: days.reduce((sum, day) => sum + (monthKeyOf(day) === monthKey ? (byDate.get(day)?.length ?? 0) : 0), 0),
-            })),
-        );
-        const nav = el("div", "thb-cal__nav");
-        const prev = el("button", "thb-soft-btn thb-cal__nav-btn", "‹");
-        prev.type = "button";
-        prev.dataset.action = "calendar-prev";
-        prev.title = t("calendarPrev", "上个月");
-        prev.setAttribute("aria-label", prev.title);
-        const next = el("button", "thb-soft-btn thb-cal__nav-btn", "›");
-        next.type = "button";
-        next.dataset.action = "calendar-next";
-        next.title = t("calendarNext", "下个月");
-        next.setAttribute("aria-label", next.title);
-        const backToday = el("button", "thb-soft-btn thb-cal__today-btn", t("calendarToday", "回到本月"));
-        backToday.type = "button";
-        backToday.dataset.action = "calendar-today";
-        nav.append(prev, backToday, next);
-        const addAny = el("button", "thb-soft-btn thb-cal__add-btn", `＋ ${t("calendarAddTask", "新增任务")}`);
-        addAny.type = "button";
-        addAny.dataset.action = "quick-open";
-        addAny.dataset.kind = "task";
-        addAny.dataset.date = selected;
-        addAny.title = fmt(t("weekAddOn", "在 {date} 新建任务"), {date: selected});
-        toolbar.append(heading, nav, addAny);
-        wrap.append(toolbar);
-
-        const weekdays = el("div", "thb-cal__weekdays");
-        const weekdayLabels = t("weekdaysShort", "一,二,三,四,五,六,日").split(",");
-        for (let index = 0; index < 7; index += 1) {
-            weekdays.append(el("div", `thb-cal__weekday${index >= 5 ? " is-weekend" : ""}`, weekdayLabels[index] ?? "一二三四五六日"[index]));
-        }
-        wrap.append(weekdays);
-
-        const grid = el("div", "thb-cal__grid");
-        for (let index = 0; index < days.length; index += 1) {
-            const day = days[index];
-            const dayTasks = byDate.get(day) ?? [];
-            const isOutside = monthKeyOf(day) !== monthKey;
-            const isToday = day === today;
-            const isSelected = day === selected;
-            const cellClass = `thb-cal__cell${isOutside ? " is-outside" : ""}${isToday ? " is-today" : ""}${isSelected ? " is-selected" : ""}${index % 7 >= 5 ? " is-weekend" : ""}`;
-            const cell = el("div", cellClass);
-            cell.dataset.action = "calendar-day";
-            cell.dataset.date = day;
-            cell.title = day;
-            const head = el("div", "thb-cal__dayhead");
-            head.append(el("span", "thb-cal__daynum", String(Number(day.slice(8, 10)))));
-            const add = el("button", "thb-cal__add", "＋");
-            add.type = "button";
-            add.dataset.action = "quick-open";
-            add.dataset.kind = "task";
-            add.dataset.date = day;
-            add.title = fmt(t("weekAddOn", "在 {date} 新建任务"), {date: day});
-            add.setAttribute("aria-label", add.title);
-            head.append(add);
-            cell.append(head);
-            if (dayTasks.length > 0) {
-                const chips = el("div", "thb-cal__chips");
-                for (const row of dayTasks.slice(0, 3)) {
-                    const status = taskStatus(row.data);
-                    const doneLike = status === "done" || status === "cancelled";
-                    const overdue = row.data.due === day && day < today && !doneLike;
-                    const chipProject = taskProject(row.data, this.deps.getSettings().projects);
-                    chips.append(el(
-                        "span",
-                        `thb-cal__chip${doneLike ? " is-done" : ""}${overdue ? " is-overdue" : ""}${chipProject ? ` has-project is-color-${chipProject.color}` : ""}`,
-                        row.data.title || t("unnamedTask", "未命名任务"),
-                    ));
-                }
-                if (dayTasks.length > 3) {
-                    chips.append(el("span", "thb-cal__more", `+${dayTasks.length - 3}`));
-                }
-                cell.append(chips);
-            }
-            grid.append(cell);
-        }
-        wrap.append(grid);
-
-        const selectedTasks = byDate.get(selected) ?? [];
-        const panel = el("div", "thb-cal__panel");
-        const panelHead = el("div", "thb-cal__panel-head");
-        const panelTitle = el("div", "thb-cal__panel-title");
-        panelTitle.append(
-            el("span", "thb-cal__panel-date", selected),
-            el("span", "thb-badge thb-badge--muted", fmt(t("weekDayCount", "{n} 项"), {n: selectedTasks.length})),
-        );
-        const panelAdd = el("button", "thb-soft-btn thb-cal__panel-add", `＋ ${t("calendarAddOnDay", "在这一天新增")}`);
-        panelAdd.type = "button";
-        panelAdd.dataset.action = "quick-open";
-        panelAdd.dataset.kind = "task";
-        panelAdd.dataset.date = selected;
-        panelHead.append(panelTitle, panelAdd);
-        panel.append(panelHead);
-        if (selectedTasks.length === 0) {
-            const panelGrid = el("div", "thb-cal__panel-grid");
-            panelGrid.append(el("div", "thb-cal__empty", t("calendarDayEmpty", "这一天还没有任务")));
-            panel.append(panelGrid);
-        } else {
-            const selectedGroups = this.taskProjectGroups(selectedTasks);
-            if (selectedGroups) {
-                panel.classList.add("is-grouped");
-                for (const group of selectedGroups) {
-                    panel.append(this.buildProjectGroupHead(group, true));
-                    const panelGrid = el("div", "thb-cal__panel-grid");
-                    for (const row of group.rows) {
-                        this.appendTaskCard(panelGrid, row);
-                    }
-                    panel.append(panelGrid);
-                }
-            } else {
-                const panelGrid = el("div", "thb-cal__panel-grid");
-                for (const row of selectedTasks) {
-                    this.appendTaskCard(panelGrid, row);
-                }
-                panel.append(panelGrid);
-            }
-        }
-        wrap.append(panel);
-
-        const undated = rows.filter((row) => !row.data.due);
-        if (undated.length > 0) {
-            const section = el("div", "thb-cal__undated");
-            const undatedHead = el("div", "thb-cal__panel-head");
-            undatedHead.append(el("div", "thb-cal__panel-title", t("calendarNoDate", "无日期任务")));
-            undatedHead.append(el("span", "thb-badge thb-badge--muted", String(undated.length)));
-            section.append(undatedHead);
-            const undatedGroups = this.taskProjectGroups(undated);
-            if (undatedGroups) {
-                section.classList.add("is-grouped");
-                for (const group of undatedGroups) {
-                    section.append(this.buildProjectGroupHead(group, true));
-                    const undatedGrid = el("div", "thb-cal__panel-grid");
-                    for (const row of group.rows) {
-                        this.appendTaskCard(undatedGrid, row);
-                    }
-                    section.append(undatedGrid);
-                }
-            } else {
-                const undatedGrid = el("div", "thb-cal__panel-grid");
-                for (const row of undated) {
-                    this.appendTaskCard(undatedGrid, row);
-                }
-                section.append(undatedGrid);
-            }
-            wrap.append(section);
-        }
-        return wrap;
     }
 
     private buildTimeline(rows: DashboardRow[], showCreate = false): HTMLElement {

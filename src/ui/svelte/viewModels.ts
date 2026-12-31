@@ -1,8 +1,8 @@
 import {taskStatus} from "../../core/actions";
 import type {ISODate} from "../../core/date";
 import type {ThTaskStatus} from "../../core/model";
-import type {ThProject} from "../../core/projects";
-import {taskQuadrant, type QuadrantKey, type TaskProjectGroup} from "../../core/taskViews";
+import {taskProject, type ThProject} from "../../core/projects";
+import {monthGridDays, monthKeyOf, taskQuadrant, type QuadrantKey, type TaskProjectGroup} from "../../core/taskViews";
 import {fmt, minutesText, statusText, type TFunc} from "../labels";
 import type {RowLike} from "./rowModels";
 
@@ -93,6 +93,143 @@ const dynamicEmptyKey = (status: ThTaskStatus): string => {
             return "kanbanEmptyCancelled";
     }
 };
+
+export interface CalendarChipView {
+    className: string;
+    text: string;
+}
+
+export interface CalendarDayView {
+    day: string;
+    cellClass: string;
+    dayNum: string;
+    addTitle: string;
+    chips: CalendarChipView[];
+    moreText: string;
+}
+
+export interface CalendarUndatedView {
+    countText: string;
+    className: string;
+    groups: ProjectGroupView[] | null;
+    rows: RowLike[];
+}
+
+export interface CalendarViewModel {
+    monthLabel: string;
+    monthCountText: string;
+    prevTitle: string;
+    nextTitle: string;
+    todayLabel: string;
+    addTaskLabel: string;
+    addAnyTitle: string;
+    selected: string;
+    weekdays: {className: string; label: string}[];
+    days: CalendarDayView[];
+    panelClassName: string;
+    selectedCountText: string;
+    panelAddLabel: string;
+    panelEmptyText: string;
+    selectedEmpty: boolean;
+    selectedGroups: ProjectGroupView[] | null;
+    selectedRows: RowLike[];
+    undated: CalendarUndatedView | null;
+}
+
+export interface CalendarViewModelInput {
+    rows: RowLike[];
+    projects: ThProject[];
+    groupRows: (rows: RowLike[]) => TaskProjectGroup<RowLike>[] | null;
+    today: ISODate;
+    monthKey: string;
+    selected: string;
+    t: TFunc;
+}
+
+export function buildCalendarViewModel(input: CalendarViewModelInput): CalendarViewModel {
+    const {rows, projects, groupRows, today, monthKey, selected, t} = input;
+    const days = monthGridDays(monthKey);
+    const byDate = new Map<string, RowLike[]>();
+    for (const row of rows) {
+        const due = row.data.due;
+        if (!due) {
+            continue;
+        }
+        const bucket = byDate.get(due);
+        if (bucket) {
+            bucket.push(row);
+        } else {
+            byDate.set(due, [row]);
+        }
+    }
+    const year = Number(monthKey.slice(0, 4));
+    const month = Number(monthKey.slice(5, 7));
+    const weekdayLabels = t("weekdaysShort", "一,二,三,四,五,六,日").split(",");
+    const dayViews: CalendarDayView[] = days.map((day, index) => {
+        const dayTasks = byDate.get(day) ?? [];
+        const isOutside = monthKeyOf(day) !== monthKey;
+        const isToday = day === today;
+        const isSelected = day === selected;
+        const chips: CalendarChipView[] = dayTasks.slice(0, 3).map((row) => {
+            const status = taskStatus(row.data);
+            const doneLike = status === "done" || status === "cancelled";
+            const overdue = row.data.due === day && day < today && !doneLike;
+            const chipProject = taskProject(row.data, projects);
+            return {
+                className: `thb-cal__chip${doneLike ? " is-done" : ""}${overdue ? " is-overdue" : ""}${chipProject ? ` has-project is-color-${chipProject.color}` : ""}`,
+                text: row.data.title || t("unnamedTask", "未命名任务"),
+            };
+        });
+        return {
+            day,
+            cellClass: `thb-cal__cell${isOutside ? " is-outside" : ""}${isToday ? " is-today" : ""}${isSelected ? " is-selected" : ""}${index % 7 >= 5 ? " is-weekend" : ""}`,
+            dayNum: String(Number(day.slice(8, 10))),
+            addTitle: fmt(t("weekAddOn", "在 {date} 新建任务"), {date: day}),
+            chips,
+            moreText: dayTasks.length > 3 ? `+${dayTasks.length - 3}` : "",
+        };
+    });
+
+    const selectedTasks = byDate.get(selected) ?? [];
+    const selectedGroupsRaw = groupRows(selectedTasks);
+    const selectedGroups = selectedGroupsRaw ? selectedGroupsRaw.map((group) => buildProjectGroupView(group, t)) : null;
+    const undated = rows.filter((row) => !row.data.due);
+    const undatedGroupsRaw = undated.length > 0 ? groupRows(undated) : null;
+    const undatedGroups = undatedGroupsRaw ? undatedGroupsRaw.map((group) => buildProjectGroupView(group, t)) : null;
+
+    return {
+        monthLabel: fmt(t("calendarMonthLabel", "{year} 年 {month} 月"), {year, month}),
+        monthCountText: fmt(t("weekDayCount", "{n} 项"), {
+            n: days.reduce((sum, day) => sum + (monthKeyOf(day) === monthKey ? (byDate.get(day)?.length ?? 0) : 0), 0),
+        }),
+        prevTitle: t("calendarPrev", "上个月"),
+        nextTitle: t("calendarNext", "下个月"),
+        todayLabel: t("calendarToday", "回到本月"),
+        addTaskLabel: `＋ ${t("calendarAddTask", "新增任务")}`,
+        addAnyTitle: fmt(t("weekAddOn", "在 {date} 新建任务"), {date: selected}),
+        selected,
+        weekdays: Array.from({length: 7}, (_, index) => ({
+            className: `thb-cal__weekday${index >= 5 ? " is-weekend" : ""}`,
+            label: weekdayLabels[index] ?? "一二三四五六日"[index],
+        })),
+        days: dayViews,
+        panelClassName: `thb-cal__panel${selectedGroups ? " is-grouped" : ""}`,
+        selectedCountText: fmt(t("weekDayCount", "{n} 项"), {n: selectedTasks.length}),
+        panelAddLabel: `＋ ${t("calendarAddOnDay", "在这一天新增")}`,
+        panelEmptyText: t("calendarDayEmpty", "这一天还没有任务"),
+        selectedEmpty: selectedTasks.length === 0,
+        selectedGroups,
+        selectedRows: selectedTasks,
+        undated: undated.length > 0
+            ? {
+                countText: String(undated.length),
+                className: `thb-cal__undated${undatedGroups ? " is-grouped" : ""}`,
+                groups: undatedGroups,
+                rows: undated,
+            }
+            : null,
+    };
+}
 
 export interface WeekHabitView {
     row: RowLike;
