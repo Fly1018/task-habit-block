@@ -1,5 +1,5 @@
 import {applyPatch, formatTagsInput, parseTagsInput, type DataPatch} from "../../core/actions";
-import {dayOf, isValidISO, weekdayISO, type ISODate} from "../../core/date";
+import {dayOf, isValidISO, monthOf, weekdayISO, type ISODate} from "../../core/date";
 import {
     isCountBasedRule,
     isPausedOn,
@@ -36,7 +36,7 @@ export type InlinePayload =
     | {kind: "tags"; value: string}
     | {kind: "pomodoro"; plan: string; focus: string}
     | {kind: "quantity"; target: string; unit: string; step: string}
-    | {kind: "repeat"; freq: string; interval: string; day: string; count: string; weekdays: number[]; skipHolidays: boolean};
+    | {kind: "repeat"; freq: string; interval: string; day: string; month: string; count: string; weekdays: number[]; skipHolidays: boolean};
 
 export interface SubtaskInlinePayload {
     due: string;
@@ -73,6 +73,7 @@ export interface EditorForm {
     quantityStep: string;
     repeatFreq: string;
     repeatInterval: string;
+    repeatMonth: string;
     repeatDay: string;
     repeatCount: string;
     weekdays: number[];
@@ -128,7 +129,8 @@ export const initEditorForm = (draft: ThData, today: ISODate): EditorForm => {
         quantityStep: draft.quantity?.step ? String(draft.quantity.step) : "",
         repeatFreq: freq,
         repeatInterval: String(repeat?.interval ?? 1),
-        repeatDay: String(repeat?.freq === "monthly" ? (repeat.day ?? dayOf(today)) : dayOf(today)),
+        repeatMonth: String(repeat?.freq === "yearly" ? (repeat.month ?? monthOf(today)) : monthOf(today)),
+        repeatDay: String(repeat?.freq === "monthly" || repeat?.freq === "yearly" ? (repeat.day ?? dayOf(today)) : dayOf(today)),
         repeatCount: String(isCountBasedRule(repeat) ? (repeat?.count ?? 3) : 3),
         weekdays: Array.from(new Set(weekdays)).sort((a, b) => a - b),
         repeatSkipHolidays: repeat?.skipHolidays === true,
@@ -200,13 +202,22 @@ export const collectEditorForm = (
     let repeat: ThRepeat | null = null;
     if (freq === "workday") {
         repeat = normalizeRepeat({freq: "workday"}, anchor);
-    } else if (freq === "daily" || freq === "weekly" || freq === "monthly" || freq === "weeklyCount" || freq === "monthlyCount") {
+    } else if (freq === "daily" || freq === "weekly" || freq === "monthly" || freq === "yearly" || freq === "weeklyCount" || freq === "monthlyCount") {
         const interval = parsePositiveNumber(form.repeatInterval, 1, 999, 1);
         if (freq === "weekly") {
             repeat = normalizeRepeat({freq, interval, weekdays: form.weekdays, skipHolidays: form.repeatSkipHolidays}, anchor);
         } else if (freq === "monthly") {
             const rawDay = Number(form.repeatDay);
             repeat = normalizeRepeat({freq, interval, day: Number.isFinite(rawDay) ? rawDay : dayOf(today), skipHolidays: form.repeatSkipHolidays}, anchor);
+        } else if (freq === "yearly") {
+            const rawMonth = Number(form.repeatMonth);
+            const rawDay = Number(form.repeatDay);
+            repeat = normalizeRepeat({
+                freq,
+                interval,
+                month: Number.isFinite(rawMonth) ? rawMonth : monthOf(today),
+                day: Number.isFinite(rawDay) ? rawDay : dayOf(today),
+            }, anchor);
         } else if (freq === "weeklyCount" || freq === "monthlyCount") {
             const rawCount = Number(form.repeatCount);
             repeat = normalizeRepeat({freq, count: Number.isFinite(rawCount) ? rawCount : undefined}, anchor);
@@ -272,6 +283,7 @@ export const repeatFreqOptions = (kind: "task" | "habit", t: TFunc): SelectOptio
             {value: "daily", label: t("repeatDaily", "每天")},
             {value: "weekly", label: t("repeatWeeklyDaysMode", "每周（指定周几）")},
             {value: "monthly", label: t("repeatMonthlyDayMode", "每月（指定日期）")},
+            {value: "yearly", label: t("repeatYearlyDayMode", "每年（指定月日）")},
         ];
     }
     return [
@@ -281,6 +293,7 @@ export const repeatFreqOptions = (kind: "task" | "habit", t: TFunc): SelectOptio
         {value: "weeklyCount", label: t("repeatWeeklyCountMode", "每周 N 次")},
         {value: "monthly", label: t("repeatMonthlyDayMode", "每月（指定日期）")},
         {value: "monthlyCount", label: t("repeatMonthlyCountMode", "每月 N 次")},
+        {value: "yearly", label: t("repeatYearlyDayMode", "每年（指定月日）")},
     ];
 };
 
@@ -341,6 +354,7 @@ export const buildRepeatFromInline = (
     weekdays: number[],
     today: ISODate,
     skipHolidays = false,
+    monthRaw = "",
 ): ThRepeat | null => {
     if (freq === "none" || freq === "") {
         return null;
@@ -348,7 +362,7 @@ export const buildRepeatFromInline = (
     if (freq === "workday") {
         return normalizeRepeat({freq: "workday"}, base.created || today);
     }
-    if (freq !== "daily" && freq !== "weekly" && freq !== "monthly" && freq !== "weeklyCount" && freq !== "monthlyCount") {
+    if (freq !== "daily" && freq !== "weekly" && freq !== "monthly" && freq !== "yearly" && freq !== "weeklyCount" && freq !== "monthlyCount") {
         return null;
     }
     const anchor = base.created || today;
@@ -359,6 +373,16 @@ export const buildRepeatFromInline = (
     if (freq === "monthly") {
         const rawDay = Number(dayRaw);
         return normalizeRepeat({freq, interval, day: Number.isFinite(rawDay) ? rawDay : dayOf(today), skipHolidays}, anchor);
+    }
+    if (freq === "yearly") {
+        const rawMonth = Number(monthRaw);
+        const rawDay = Number(dayRaw);
+        return normalizeRepeat({
+            freq,
+            interval,
+            month: Number.isFinite(rawMonth) ? rawMonth : monthOf(today),
+            day: Number.isFinite(rawDay) ? rawDay : dayOf(today),
+        }, anchor);
     }
     if (freq === "weeklyCount" || freq === "monthlyCount") {
         const rawCount = Number(countRaw);

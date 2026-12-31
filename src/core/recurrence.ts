@@ -60,6 +60,17 @@ export const isScheduledOn = (rule: ThRepeat, date: ISODate, anchor: ISODate): b
         const weeks = Math.floor(diffDays(startOfWeek(date), startOfWeek(anchor)) / 7);
         return weeks >= 0 && weeks % interval === 0;
     }
+    if (rule.freq === "yearly") {
+        const years = yearOf(date) - yearOf(anchor);
+        if (years < 0 || years % interval !== 0) {
+            return false;
+        }
+        const month = yearlyMonth(rule, anchor);
+        if (monthOf(date) !== month) {
+            return false;
+        }
+        return dayOf(date) === yearlyDay(rule, anchor, yearOf(date));
+    }
     const targetDay = rule.freq === "monthly"
         ? (rule.day && rule.day >= 1 ? Math.min(rule.day, 31) : dayOf(anchor))
         : dayOf(anchor);
@@ -71,10 +82,60 @@ export const isScheduledOn = (rule: ThRepeat, date: ISODate, anchor: ISODate): b
     return dayOf(date) === expected;
 };
 
+const yearlyMonth = (rule: ThRepeat, anchor: ISODate): number => {
+    const month = Number(rule.month);
+    return Number.isInteger(month) && month >= 1 && month <= 12 ? month : monthOf(anchor);
+};
+
+const yearlyDay = (rule: ThRepeat, anchor: ISODate, year: number): number => {
+    const month = yearlyMonth(rule, anchor);
+    const raw = Number(rule.day);
+    const day = Number.isInteger(raw) && raw >= 1 && raw <= 31 ? raw : dayOf(anchor);
+    return Math.min(day, daysInMonth(year, month));
+};
+
+const yearlyOccurrenceInYear = (rule: ThRepeat, anchor: ISODate, year: number): ISODate => {
+    const month = yearlyMonth(rule, anchor);
+    const day = yearlyDay(rule, anchor, year);
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+};
+
+const nextYearlyOccurrence = (rule: ThRepeat, after: ISODate, anchor: ISODate): ISODate => {
+    const interval = repeatInterval(rule);
+    const anchorYear = yearOf(anchor);
+    let step = Math.max(0, Math.ceil((yearOf(after) - anchorYear) / interval));
+    let year = anchorYear + step * interval;
+    let candidate = yearlyOccurrenceInYear(rule, anchor, year);
+    while (candidate <= after || candidate < anchor) {
+        step += 1;
+        year = anchorYear + step * interval;
+        candidate = yearlyOccurrenceInYear(rule, anchor, year);
+    }
+    return candidate;
+};
+
+const prevYearlyOccurrence = (rule: ThRepeat, before: ISODate, anchor: ISODate): ISODate | null => {
+    const interval = repeatInterval(rule);
+    const anchorYear = yearOf(anchor);
+    let step = Math.floor((yearOf(before) - anchorYear) / interval);
+    while (step >= 0) {
+        const year = anchorYear + step * interval;
+        const candidate = yearlyOccurrenceInYear(rule, anchor, year);
+        if (candidate < before) {
+            return candidate >= anchor ? candidate : null;
+        }
+        step -= 1;
+    }
+    return null;
+};
+
 /** 严格晚于 after 的下一个日程日；十年内找不到时返回 after。 */
 export const nextOccurrence = (rule: ThRepeat, after: ISODate, anchor: ISODate): ISODate => {
     if (isCountBasedRule(rule)) {
         return after;
+    }
+    if (rule.freq === "yearly") {
+        return nextYearlyOccurrence(rule, after, anchor);
     }
     let cursor = addDays(after, 1);
     for (let i = 0; i < MAX_SCAN_DAYS; i++) {
@@ -90,6 +151,9 @@ export const nextOccurrence = (rule: ThRepeat, after: ISODate, anchor: ISODate):
 export const prevOccurrence = (rule: ThRepeat, before: ISODate, anchor: ISODate): ISODate | null => {
     if (isCountBasedRule(rule)) {
         return null;
+    }
+    if (rule.freq === "yearly") {
+        return prevYearlyOccurrence(rule, before, anchor);
     }
     let cursor = addDays(before, -1);
     for (let i = 0; i < MAX_SCAN_DAYS; i++) {

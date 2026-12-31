@@ -118,7 +118,7 @@ describe("数据模型归一化", () => {
             interval: 1,
             day: 5,
         });
-        assert.equal(normalizeRepeat({freq: "yearly"}, TODAY), null);
+        assert.equal(normalizeRepeat({freq: "quarterly"}, TODAY), null);
         assert.equal(normalizeRepeat(null, TODAY), null);
     });
 

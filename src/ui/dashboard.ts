@@ -59,8 +59,10 @@ import {isInboxTask, selectionToTaskTitle} from "../core/inbox";
 import {parseNaturalDateTime} from "../core/naturalDate";
 import {parseHabitQuantity, type QuantityDetectionResult} from "../core/quantityDetect";
 import {
+    normalizeRepeat,
     type ThData,
     type ThPriority,
+    type ThRepeat,
     type ThSubtask,
     type ThTaskStatus,
 } from "../core/model";
@@ -4790,6 +4792,44 @@ export class DashboardView {
         }
         const getField = (name: string): HTMLInputElement | HTMLSelectElement | null =>
             modal.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-qa-field="${name}"]`);
+        const readHabitRepeat = (): ThRepeat => {
+            const today = todayISO();
+            const freq = (getField("habitFreq")?.value ?? "daily").trim() || "daily";
+            const intervalRaw = Number(getField("habitInterval")?.value ?? "1");
+            const interval = Number.isFinite(intervalRaw) ? Math.min(999, Math.max(1, Math.floor(intervalRaw))) : 1;
+            const skipHolidays = (getField("habitSkipHolidays")?.value ?? "0") === "1";
+            if (freq === "workday") {
+                return {freq: "workday", interval: 1};
+            }
+            if (freq === "weekly") {
+                const weekdays = (getField("habitWeekdays")?.value ?? "")
+                    .split(",")
+                    .map(Number)
+                    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7);
+                return normalizeRepeat({freq: "weekly", interval, weekdays, skipHolidays}, today) ?? {freq: "daily", interval: 1};
+            }
+            if (freq === "monthly") {
+                const day = Number(getField("habitDay")?.value ?? "");
+                return normalizeRepeat({freq: "monthly", interval, day: Number.isFinite(day) ? day : undefined, skipHolidays}, today)
+                    ?? {freq: "daily", interval: 1};
+            }
+            if (freq === "yearly") {
+                const month = Number(getField("habitMonth")?.value ?? "");
+                const day = Number(getField("habitDay")?.value ?? "");
+                return normalizeRepeat({
+                    freq: "yearly",
+                    interval,
+                    month: Number.isFinite(month) ? month : undefined,
+                    day: Number.isFinite(day) ? day : undefined,
+                }, today) ?? {freq: "daily", interval: 1};
+            }
+            if (freq === "weeklyCount" || freq === "monthlyCount") {
+                const count = Number(getField("habitCount")?.value ?? "");
+                return normalizeRepeat({freq, count: Number.isFinite(count) ? count : undefined}, today)
+                    ?? {freq: "daily", interval: 1};
+            }
+            return normalizeRepeat({freq: "daily", interval, skipHolidays}, today) ?? {freq: "daily", interval: 1};
+        };
         const activeKind = modal.querySelector<HTMLElement>(".thb-modal__kind .is-active")?.dataset.kind;
         const kind: "task" | "habit" = activeKind === "habit" ? "habit" : "task";
         const titleInput = getField("title") as HTMLInputElement | null;
@@ -4869,6 +4909,7 @@ export class DashboardView {
                         title,
                         tags: parseTagsInput(getField("tags-habit")?.value ?? ""),
                         quantity,
+                        repeat: readHabitRepeat(),
                     }, editToday);
                 }
                 await this.deps.writeEntity(editRow, next);
@@ -4958,6 +4999,7 @@ export class DashboardView {
                 }
             }
         } else {
+            input.repeat = readHabitRepeat();
             const tags = parseTagsInput(getField("tags-habit")?.value ?? "");
             if (tags.length > 0) {
                 input.tags = tags;

@@ -67,6 +67,13 @@ export const repeatText = (rule: ThRepeat, t: TFunc): string => {
             ? t("repeatDaily", "每天")
             : fmt(t("repeatEveryDays", "每 {n} 天"), {n: interval})) + suffix;
     }
+    if (rule.freq === "yearly") {
+        const month = rule.month ?? 1;
+        const day = rule.day ?? 1;
+        return (interval === 1
+            ? fmt(t("repeatYearlyDay", "每年 {m} 月 {d} 日"), {m: month, d: day})
+            : fmt(t("repeatYearlyEvery", "每 {n} 年 · {m} 月 {d} 日"), {n: interval, m: month, d: day})) + suffix;
+    }
     if (rule.freq === "weekly") {
         const weekdays = rule.weekdays && rule.weekdays.length > 0 ? rule.weekdays : [];
         const names = weekdays.map((value) => weekdayName(value, t)).join(t("weekdayJoin", "、"));
@@ -105,6 +112,9 @@ export const streakUnit = (rule: ThRepeat, t: TFunc): string => {
     }
     if (rule.freq === "monthlyCount") {
         return t("unitMonthsShort", "月");
+    }
+    if (rule.freq === "yearly") {
+        return t("unitYearsShort", "年");
     }
     return t("unitDaysShort", "天");
 };

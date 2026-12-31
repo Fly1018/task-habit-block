@@ -219,6 +219,9 @@ const repeatLabelZh = (rule: ThRepeat | null | undefined): string => {
         const day = rule.day === 31 ? "最后一天" : `${rule.day ?? 1} 日`;
         return `${rule.interval > 1 ? `每 ${rule.interval} 月` : "每月"} ${day}${suffix}`;
     }
+    if (rule.freq === "yearly") {
+        return `${rule.interval > 1 ? `每 ${rule.interval} 年` : "每年"} ${rule.month ?? 1} 月 ${rule.day ?? 1} 日`;
+    }
     if (rule.freq === "weeklyCount") {
         return `每周完成 ${rule.count ?? 1} 次`;
     }

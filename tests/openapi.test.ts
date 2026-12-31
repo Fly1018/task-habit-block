@@ -677,11 +677,19 @@ test("repeat supports workday, skipHolidays and monthly last day through OpenAPI
     });
     assert.deepEqual((monthly.item as Record<string, unknown>).repeat, {freq: "monthly", interval: 1, day: 31});
 
+    const yearly = await run(store, {
+        action: "create",
+        kind: "habit",
+        title: "周年纪念",
+        repeat: {freq: "yearly", interval: 1, month: 6, day: 18},
+    });
+    assert.deepEqual((yearly.item as Record<string, unknown>).repeat, {freq: "yearly", interval: 1, month: 6, day: 18});
+
     await expectCode(run(store, {
         action: "create",
         kind: "task",
         title: "非法规则",
-        repeat: {freq: "yearly"},
+        repeat: {freq: "quarterly"},
     }), "VALIDATION");
 });
 

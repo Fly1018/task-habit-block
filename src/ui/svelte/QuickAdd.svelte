@@ -1,7 +1,8 @@
 <script lang="ts">
 import {tick, untrack} from "svelte";
-import {fmt, priorityText, type TFunc} from "../labels";
+import {fmt, priorityText, weekdayNames, type TFunc} from "../labels";
 import {encodeRepeatValue, repeatSelectLabel} from "../dashboardExt";
+import {dayOf, monthOf, weekdayISO} from "../../core/date";
 import type {ThRepeat, ThSubtask} from "../../core/model";
 import type {DependencyRow} from "../../core/dependencies";
 import type {QuantityDetectionResult} from "../../core/quantityDetect";
@@ -63,8 +64,34 @@ let target = $state(edit?.kind === "habit" && edit.quantity ? String(edit.quanti
 let unit = $state(edit?.kind === "habit" ? (edit.quantity?.unit ?? "") : "");
 let quantityCandidates = $state<string[]>([]);
 let habitTags = $state(edit?.kind === "habit" ? (edit.tags ?? []).join(", ") : "");
+let habitFreq = $state<string>(untrack(() => (edit?.kind === "habit" && edit.repeat ? edit.repeat.freq : "daily")));
+let habitInterval = $state(untrack(() => (edit?.kind === "habit" && edit.repeat ? String(edit.repeat.interval || 1) : "1")));
+let habitWeekdays = $state<number[]>(untrack(() => {
+    if (edit?.kind === "habit" && edit.repeat?.freq === "weekly" && edit.repeat.weekdays?.length) {
+        return [...edit.repeat.weekdays];
+    }
+    return [weekdayISO(today)];
+}));
+let habitMonth = $state(untrack(() => {
+    if (edit?.kind === "habit" && edit.repeat?.freq === "yearly" && edit.repeat.month) {
+        return String(edit.repeat.month);
+    }
+    return String(monthOf(today));
+}));
+let habitDay = $state(untrack(() => {
+    if (edit?.kind === "habit" && edit.repeat && (edit.repeat.freq === "monthly" || edit.repeat.freq === "yearly") && edit.repeat.day) {
+        return String(edit.repeat.day);
+    }
+    return String(dayOf(today));
+}));
+let habitCount = $state(untrack(() => {
+    if (edit?.kind === "habit" && edit.repeat && (edit.repeat.freq === "weeklyCount" || edit.repeat.freq === "monthlyCount")) {
+        return String(edit.repeat.count ?? (edit.repeat.freq === "weeklyCount" ? 3 : 10));
+    }
+    return "3";
+}));
+let habitSkipHolidays = $state(untrack(() => (edit?.kind === "habit" && edit.repeat?.skipHolidays === true)));
 let openPicker = $state<string | null>(null);
-let pickerWrap: HTMLElement;
 
 interface SubtaskDraft {
     id: string;
@@ -109,6 +136,31 @@ const projectOptions = $derived.by(() => {
 const repeatLabel = $derived(repeatOptions.find(([value]) => value === repeatValue)?.[1] ?? repeatValue);
 const priorityLabel = $derived(priorityOptions.find(([value]) => value === priorityValue)?.[1] ?? priorityValue);
 const projectLabel = $derived(projectOptions.find(([value]) => value === projectValue)?.[1] ?? projectValue);
+const habitFreqOptions = $derived.by((): [string, string][] => [
+    ["workday", t("repeatWorkday", "每个工作日")],
+    ["daily", t("repeatDaily", "每天")],
+    ["weekly", t("repeatWeeklyDaysMode", "每周（指定周几）")],
+    ["weeklyCount", t("repeatWeeklyCountMode", "每周 N 次")],
+    ["monthly", t("repeatMonthlyDayMode", "每月（指定日期）")],
+    ["monthlyCount", t("repeatMonthlyCountMode", "每月 N 次")],
+    ["yearly", t("repeatYearlyDayMode", "每年（指定月日）")],
+]);
+const habitFreqLabel = $derived(habitFreqOptions.find(([value]) => value === habitFreq)?.[1] ?? habitFreq);
+const habitWeekdayNames = $derived(weekdayNames(t));
+const habitIntervalVisible = $derived(["daily", "weekly", "monthly", "yearly"].includes(habitFreq));
+const habitSkipHolidaysVisible = $derived(["daily", "weekly", "monthly"].includes(habitFreq));
+const habitIntervalUnit = $derived(
+    habitFreq === "weekly"
+        ? t("unitWeeks", "周")
+        : habitFreq === "monthly"
+            ? t("unitMonths", "个月")
+            : habitFreq === "yearly"
+                ? t("unitYears", "年")
+                : t("unitDays", "天"),
+);
+const habitCountPrefix = $derived(habitFreq === "weeklyCount" ? t("countPerWeek", "每周") : t("countPerMonth", "每月"));
+const habitCountMax = $derived(habitFreq === "weeklyCount" ? "7" : "31");
+const habitMonthlyLast = $derived(Number(habitDay) === 31);
 const subtaskDone = $derived(subtasks.filter((item) => item.done).length);
 
 const chooseKind = (next: "task" | "habit"): void => {
@@ -123,6 +175,19 @@ const togglePicker = (name: string): void => {
 const choosePicker = (name: string, value: string): void => {
     if (name === "repeat") {
         repeatValue = value;
+    } else if (name === "habitFreq") {
+        habitFreq = value;
+        if (value === "weekly" && habitWeekdays.length === 0) {
+            habitWeekdays = [weekdayISO(today)];
+        }
+        if (value === "weeklyCount" || value === "monthlyCount") {
+            const max = value === "weeklyCount" ? 7 : 31;
+            const fallback = value === "weeklyCount" ? 3 : 10;
+            const current = Number(habitCount);
+            habitCount = String(habitCount !== "" && Number.isFinite(current)
+                ? Math.min(max, Math.max(1, Math.trunc(current)))
+                : fallback);
+        }
     } else if (name === "priority") {
         priorityValue = value;
     } else if (name === "projectId") {
@@ -131,12 +196,23 @@ const choosePicker = (name: string, value: string): void => {
     openPicker = null;
 };
 
+const toggleHabitWeekday = (day: number): void => {
+    if (habitWeekdays.includes(day)) {
+        if (habitWeekdays.length <= 1) {
+            return;
+        }
+        habitWeekdays = habitWeekdays.filter((item) => item !== day);
+    } else {
+        habitWeekdays = [...habitWeekdays, day].sort((a, b) => a - b);
+    }
+};
+
 const closeOutside = (event: MouseEvent): void => {
     if (!openPicker) {
         return;
     }
-    const targetEl = event.target as Node | null;
-    if (!targetEl || !pickerWrap?.contains(targetEl)) {
+    const targetEl = event.target as Element | null;
+    if (!targetEl || typeof targetEl.closest !== "function" || !targetEl.closest(".thb-pick")) {
         openPicker = null;
     }
 };
@@ -251,7 +327,7 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
 
                 <div class="thb-quickadd__card">
                     <div class="thb-quickadd__section-title">⚙ {t("quickAddTaskSettings", "任务设置")}</div>
-                    <div class="thb-form-grid thb-quickadd__grid" bind:this={pickerWrap}>
+                    <div class="thb-form-grid thb-quickadd__grid">
                         <label class="thb-form-row">
                             <span class="thb-form-row__label">{t("startDateLabel", "开始日期")}</span>
                             <input type="date" class="thb-input thb-input--date" data-qa-field="start" bind:value={start} />
@@ -466,18 +542,115 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                         <input type="text" class="b3-text-field thb-input" data-qa-field="tags-habit" placeholder={t("tagsPlaceholder", "用逗号分隔：工作, 健康")} bind:value={habitTags} />
                     </label>
                 </div>
+                <div class="thb-quickadd__card thb-quickadd__habit-schedule" data-qa-habit-schedule="1">
+                    <div class="thb-quickadd__section-title">📅 {t("habitScheduleSection", "打卡时间")}</div>
+                    <input type="hidden" data-qa-field="habitFreq" value={habitFreq} />
+                    <input type="hidden" data-qa-field="habitInterval" value={habitInterval} />
+                    <input type="hidden" data-qa-field="habitWeekdays" value={habitWeekdays.join(",")} />
+                    <input type="hidden" data-qa-field="habitMonth" value={habitMonth} />
+                    <input type="hidden" data-qa-field="habitDay" value={habitDay} />
+                    <input type="hidden" data-qa-field="habitCount" value={habitCount} />
+                    <input type="hidden" data-qa-field="habitSkipHolidays" value={habitSkipHolidays ? "1" : "0"} />
+                    <div class="thb-form-grid">
+                        <div class="thb-form-row">
+                            <span class="thb-form-row__label">{t("habitFreqLabel", "打卡频率")}</span>
+                            <div class="thb-pick" data-picker="habitFreq">
+                                <button
+                                    class="thb-pick__btn"
+                                    type="button"
+                                    aria-haspopup="listbox"
+                                    aria-expanded={openPicker === "habitFreq" ? "true" : "false"}
+                                    onclick={() => togglePicker("habitFreq")}
+                                >
+                                    <span class="thb-pick__label">{habitFreqLabel}</span><span class="thb-pick__caret">▾</span>
+                                </button>
+                                {#if openPicker === "habitFreq"}
+                                    <div class="thb-pick__menu" role="listbox">
+                                        {#each habitFreqOptions as [value, label] (value)}
+                                            <button type="button" class={`thb-pick__item${value === habitFreq ? " is-active" : ""}`} data-pick-value={value} onclick={() => choosePicker("habitFreq", value)}>{label}</button>
+                                        {/each}
+                                    </div>
+                                {/if}
+                            </div>
+                        </div>
+                        {#if habitIntervalVisible}
+                            <label class="thb-form-row">
+                                <span class="thb-form-row__label">{t("intervalLabel", "间隔")}</span>
+                                <span class="thb-quickadd__inline">
+                                    <input type="number" class="b3-text-field thb-input" min="1" max="999" step="1" bind:value={habitInterval} />
+                                    <span class="thb-quickadd__inline-unit">{habitIntervalUnit}</span>
+                                </span>
+                            </label>
+                        {/if}
+                        {#if habitFreq === "weekly"}
+                            <div class="thb-form-row thb-form-row--wide">
+                                <span class="thb-form-row__label">{t("weekdaysLabel", "打卡日")}</span>
+                                <div class="thb-quickadd__weekdays" role="group" aria-label={t("weekdaysLabel", "打卡日")}>
+                                    {#each [1, 2, 3, 4, 5, 6, 7] as day}
+                                        <button
+                                            type="button"
+                                            class={`thb-weekday thb-weekday--sm${habitWeekdays.includes(day) ? " is-active" : ""}`}
+                                            data-habit-weekday={day}
+                                            aria-pressed={habitWeekdays.includes(day) ? "true" : "false"}
+                                            onclick={() => toggleHabitWeekday(day)}
+                                        >{habitWeekdayNames[day - 1] ?? day}</button>
+                                    {/each}
+                                </div>
+                            </div>
+                        {/if}
+                        {#if habitFreq === "weeklyCount" || habitFreq === "monthlyCount"}
+                            <label class="thb-form-row">
+                                <span class="thb-form-row__label">{t("countLabel", "次数")}</span>
+                                <span class="thb-quickadd__inline">
+                                    <span class="thb-quickadd__inline-unit">{habitCountPrefix}</span>
+                                    <input type="number" class="b3-text-field thb-input" min="1" max={habitCountMax} step="1" bind:value={habitCount} />
+                                    <span class="thb-quickadd__inline-unit">{t("countUnit", "次")}</span>
+                                </span>
+                            </label>
+                        {/if}
+                        {#if habitFreq === "monthly"}
+                            <div class="thb-form-row">
+                                <span class="thb-form-row__label">{t("monthDayLabel", "每月几号")}</span>
+                                <label class="thb-check-line">
+                                    <input type="checkbox" checked={habitMonthlyLast} onchange={(event) => (habitDay = event.currentTarget.checked ? "31" : "1")} />
+                                    <span>{t("repeatMonthlyLast", "每月最后一天")}</span>
+                                </label>
+                                {#if !habitMonthlyLast}
+                                    <input type="number" class="b3-text-field thb-input" min="1" max="30" step="1" bind:value={habitDay} />
+                                {/if}
+                            </div>
+                        {/if}
+                        {#if habitFreq === "yearly"}
+                            <div class="thb-form-row">
+                                <span class="thb-form-row__label">{t("yearlyDateLabel", "每年日期")}</span>
+                                <span class="thb-quickadd__inline">
+                                    <input type="number" class="b3-text-field thb-input" min="1" max="12" step="1" aria-label={t("monthUnit", "月")} bind:value={habitMonth} />
+                                    <span class="thb-quickadd__inline-unit">{t("monthUnit", "月")}</span>
+                                    <input type="number" class="b3-text-field thb-input" min="1" max="31" step="1" aria-label={t("dayUnit", "日")} bind:value={habitDay} />
+                                    <span class="thb-quickadd__inline-unit">{t("dayUnit", "日")}</span>
+                                </span>
+                            </div>
+                        {/if}
+                        {#if habitSkipHolidaysVisible}
+                            <label class="thb-form-row thb-form-row--check thb-form-row--wide">
+                                <span class="thb-check-line">
+                                    <input type="checkbox" bind:checked={habitSkipHolidays} />
+                                    <span>{t("skipHolidaysLabel", "跳过节假日")}</span>
+                                </span>
+                            </label>
+                        {/if}
+                    </div>
+                </div>
                 <div class="thb-form-hint">
                     {edit
-                        ? t("quickEditHabitHint", "可修改标题、目标、单位与标签；打卡频率等高级设置请在文档块内修改。")
-                        : t("quickAddHabitHint", "新建习惯默认每天打卡；目标数量可留空，之后也能在块内编辑里修改频率与目标。")}
+                        ? t("quickEditHabitHint", "可修改标题、目标、单位、标签与打卡频率。")
+                        : t("quickAddHabitHint", "新建习惯默认每天打卡；可设置每周几、每周/每月 N 次或每年一次，目标数量可留空。")}
                 </div>
             </div>
 
-            {#if edit}
+            {#if edit && edit.kind === "task"}
                 <div class="thb-form-hint thb-quickadd__footer-hint">
-                    {edit.kind === "task"
-                        ? t("quickEditTaskHint", "修改后点击「保存修改」即可生效。")
-                        : t("quickEditHabitHint", "可修改标题、目标、单位与标签；打卡频率等高级设置请在文档块内修改。")}
+                    {t("quickEditTaskHint", "修改后点击「保存修改」即可生效。")}
                 </div>
             {/if}
         </div>

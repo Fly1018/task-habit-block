@@ -1,7 +1,7 @@
 <script lang="ts">
 import {onMount, untrack} from "svelte";
 import {formatTagsInput} from "../../core/actions";
-import {dayOf, weekdayISO, type ISODate} from "../../core/date";
+import {dayOf, monthOf, weekdayISO, type ISODate} from "../../core/date";
 import {isCountBasedRule, type ThData} from "../../core/model";
 import {priorityText, weekdayNames, type TFunc} from "../labels";
 import CardSelect from "./CardSelect.svelte";
@@ -39,7 +39,8 @@ let qtyUnit = $state(untrack(() => data.quantity?.unit ?? ""));
 let qtyStep = $state(untrack(() => (data.quantity?.step ? String(data.quantity.step) : "")));
 let repeatFreq = $state(untrack(() => (data.repeat ? data.repeat.freq : data.kind === "habit" ? "daily" : "none")));
 let repeatInterval = $state(untrack(() => String(data.repeat?.interval ?? 1)));
-let repeatDay = $state(untrack(() => String(data.repeat?.freq === "monthly" ? (data.repeat.day ?? dayOf(today)) : dayOf(today))));
+let repeatDay = $state(untrack(() => String(data.repeat?.freq === "monthly" || data.repeat?.freq === "yearly" ? (data.repeat.day ?? dayOf(today)) : dayOf(today))));
+let repeatMonth = $state(untrack(() => String(data.repeat?.freq === "yearly" ? (data.repeat.month ?? monthOf(today)) : monthOf(today))));
 let repeatCount = $state(untrack(() => String(isCountBasedRule(data.repeat) ? (data.repeat?.count ?? 3) : 3)));
 let weekdays = $state<number[]>(untrack(() => (data.repeat?.freq === "weekly" ? [...(data.repeat.weekdays ?? [])] : [])));
 let skipHolidays = $state(untrack(() => data.repeat?.skipHolidays === true));
@@ -59,10 +60,10 @@ const showActions = $derived(!["priority", "project"].includes(panelKey));
 const kindText = $derived(data.kind);
 const freqOptions = $derived(repeatFreqOptions(kindText, t));
 const weekNames = $derived(weekdayNames(t));
-const intervalVisible = $derived(["daily", "weekly", "monthly"].includes(repeatFreq));
+const intervalVisible = $derived(["daily", "weekly", "monthly", "yearly"].includes(repeatFreq));
 const skipHolidaysVisible = $derived(["daily", "weekly", "monthly"].includes(repeatFreq));
 const monthlyLastDay = $derived(repeatFreq === "monthly" && Number(repeatDay) === 31);
-const unitText = $derived(repeatFreq === "weekly" ? t("unitWeeks", "周") : repeatFreq === "monthly" ? t("unitMonths", "个月") : t("unitDays", "天"));
+const unitText = $derived(repeatFreq === "weekly" ? t("unitWeeks", "周") : repeatFreq === "monthly" ? t("unitMonths", "个月") : repeatFreq === "yearly" ? t("unitYears", "年") : t("unitDays", "天"));
 const countPrefix = $derived(repeatFreq === "weeklyCount" ? t("countPerWeek", "每周") : t("countPerMonth", "每月"));
 
 onMount(() => {
@@ -111,6 +112,7 @@ function save(): void {
             freq: repeatFreq,
             interval: repeatInterval,
             day: repeatDay,
+            month: repeatMonth,
             count: repeatCount,
             weekdays: [...weekdays],
             skipHolidays,
@@ -286,6 +288,17 @@ const priorityValue = $derived(String(data.priority ?? 0));
                             {#if !monthlyLastDay}
                                 <input type="number" class="thb-inline-input" min="1" max="30" step="1" value={repeatDay} oninput={(event) => (repeatDay = event.currentTarget.value)} />
                             {/if}
+                        </div>
+                    {/if}
+                    {#if repeatFreq === "yearly"}
+                        <div class="thb-inline-field">
+                            <span class="thb-inline-field__label">{t("yearlyDateLabel", "每年日期")}</span>
+                            <span class="thb-inline-field__inline">
+                                <input type="number" class="thb-inline-input" min="1" max="12" step="1" value={repeatMonth} oninput={(event) => (repeatMonth = event.currentTarget.value)} />
+                                <span class="thb-inline-field__unit">{t("monthUnit", "月")}</span>
+                                <input type="number" class="thb-inline-input" min="1" max="31" step="1" value={repeatDay} oninput={(event) => (repeatDay = event.currentTarget.value)} />
+                                <span class="thb-inline-field__unit">{t("dayUnit", "日")}</span>
+                            </span>
                         </div>
                     {/if}
                     {#if skipHolidaysVisible}

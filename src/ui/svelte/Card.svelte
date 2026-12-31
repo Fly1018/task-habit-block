@@ -388,6 +388,7 @@ function saveInline(payload: InlinePayload): void {
             payload.weekdays,
             today,
             payload.skipHolidays,
+            payload.month,
         );
         commit(applyPatch(data, {repeat}, today));
     }

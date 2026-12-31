@@ -43,10 +43,10 @@ const priorityChoices = $derived(priorityOptions(t, priorityText));
 const statusChoices = $derived(CARD_STATUSES.map((status) => ({value: status, label: statusText(status, t)})));
 const weekNames = $derived(weekdayNames(t));
 const hasRepeat = $derived(form.repeatFreq !== "none");
-const intervalVisible = $derived(["daily", "weekly", "monthly"].includes(form.repeatFreq));
+const intervalVisible = $derived(["daily", "weekly", "monthly", "yearly"].includes(form.repeatFreq));
 const skipHolidaysVisible = $derived(["daily", "weekly", "monthly"].includes(form.repeatFreq));
 const monthlyLastDay = $derived(form.repeatFreq === "monthly" && Number(form.repeatDay) === 31);
-const intervalUnit = $derived(form.repeatFreq === "weekly" ? t("unitWeeks", "周") : form.repeatFreq === "monthly" ? t("unitMonths", "个月") : t("unitDays", "天"));
+const intervalUnit = $derived(form.repeatFreq === "weekly" ? t("unitWeeks", "周") : form.repeatFreq === "monthly" ? t("unitMonths", "个月") : form.repeatFreq === "yearly" ? t("unitYears", "年") : t("unitDays", "天"));
 const countPrefix = $derived(form.repeatFreq === "weeklyCount" ? t("countPerWeek", "每周") : t("countPerMonth", "每月"));
 const countMax = $derived(form.repeatFreq === "weeklyCount" ? "7" : "31");
 
@@ -279,6 +279,15 @@ function handleKeydown(event: KeyboardEvent): void {
                         {#if !monthlyLastDay}
                             <input type="number" class="b3-text-field thb-input thb-input--num" min="1" max="30" data-field="repeat-day" value={form.repeatDay} oninput={(event) => handleFormInput("repeatDay", event)} />
                         {/if}
+                    </span>
+                {/if}
+                {#if form.repeatFreq === "yearly"}
+                    <span class="thb-editor__inline" data-repeat-for="yearly">
+                        <span class="thb-editor__hint">{t("yearlyDateLabel", "每年日期")}</span>
+                        <input type="number" class="b3-text-field thb-input thb-input--num" min="1" max="12" data-field="repeat-month" value={form.repeatMonth} oninput={(event) => handleFormInput("repeatMonth", event)} />
+                        <span class="thb-editor__hint">{t("monthUnit", "月")}</span>
+                        <input type="number" class="b3-text-field thb-input thb-input--num" min="1" max="31" data-field="repeat-day" value={form.repeatDay} oninput={(event) => handleFormInput("repeatDay", event)} />
+                        <span class="thb-editor__hint">{t("dayUnit", "日")}</span>
                     </span>
                 {/if}
                 {#if skipHolidaysVisible}

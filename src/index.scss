@@ -14737,6 +14737,36 @@ button.thb-wk__habit:hover {
     padding: 0 28px 0 11px;
 }
 
+.thb-quickadd__habit-schedule {
+    gap: 10px;
+}
+
+.thb-quickadd__inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.thb-quickadd__inline .thb-input {
+    flex: 1 1 64px;
+    min-width: 0;
+    width: 100%;
+}
+
+.thb-quickadd__inline-unit {
+    flex: none;
+    color: var(--thb-muted);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.thb-quickadd__weekdays {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
 .thb-quickadd__note {
     margin-top: -2px;
     padding: 7px 9px;

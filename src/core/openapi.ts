@@ -124,20 +124,21 @@ export const OPEN_TOOL_DESCRIPTION =
 
 const repeatSchema = {
     type: ["object", "null"],
-    description: "重复规则；null 表示不重复（任务）。freq=daily/weekly/monthly/workday 为固定日程，weeklyCount/monthlyCount 为每周期任意完成 N 次（仅习惯）。workday=中国内地法定工作日（含调休上班日，内置 2024–2027 年安排）；skipHolidays 让固定日程跳过法定节假日。monthly 的 day=31 表示每月最后一天。",
+    description: "重复规则；null 表示不重复（任务）。freq=daily/weekly/monthly/yearly/workday 为固定日程，weeklyCount/monthlyCount 为每周期任意完成 N 次（仅习惯）。workday=中国内地法定工作日（含调休上班日，内置 2024–2027 年安排）；skipHolidays 让固定日程跳过法定节假日。monthly 的 day=31 表示每月最后一天；yearly 用 month + day 指定每年日期。",
     properties: {
         freq: {
             type: "string",
-            enum: ["daily", "weekly", "monthly", "weeklyCount", "monthlyCount", "workday"],
-            description: "workday 每个工作日 / daily 每天 / weekly 每周几 / monthly 每月几号 / weeklyCount 每周 N 次 / monthlyCount 每月 N 次",
+            enum: ["daily", "weekly", "monthly", "yearly", "weeklyCount", "monthlyCount", "workday"],
+            description: "workday 每个工作日 / daily 每天 / weekly 每周几 / monthly 每月几号 / yearly 每年几月几号 / weeklyCount 每周 N 次 / monthlyCount 每月 N 次",
         },
-        interval: {type: "integer", minimum: 1, description: "间隔，默认 1；workday 固定为 1"},
+        interval: {type: "integer", minimum: 1, description: "间隔，默认 1；workday 固定为 1；yearly 时表示每 N 年"},
         weekdays: {
             type: "array",
             items: {type: "integer", minimum: 1, maximum: 7},
             description: "freq=weekly 时生效：1=周一 … 7=周日",
         },
-        day: {type: "integer", minimum: 1, maximum: 31, description: "freq=monthly 时生效：每月几号；31 表示每月最后一天"},
+        month: {type: "integer", minimum: 1, maximum: 12, description: "freq=yearly 时生效：每年几月；默认取创建日期的月份"},
+        day: {type: "integer", minimum: 1, maximum: 31, description: "freq=monthly / yearly 时生效：每月或每年几号；monthly 时 31 表示每月最后一天"},
         count: {type: "integer", minimum: 1, description: "freq=weeklyCount/monthlyCount 时生效：每周期完成次数"},
         skipHolidays: {type: "boolean", description: "是否跳过中国内地法定节假日（daily / weekly / monthly 生效；内置 2024–2027 年安排）"},
     },
@@ -460,9 +461,9 @@ const parseRepeat = (value: unknown, kind: ThKind, anchor: ISODate): ThRepeat | 
     }
     const raw = asObject(value);
     const freq = raw.freq;
-    const allowed: ThFreq[] = ["daily", "weekly", "monthly", "weeklyCount", "monthlyCount", "workday"];
+    const allowed: ThFreq[] = ["daily", "weekly", "monthly", "yearly", "weeklyCount", "monthlyCount", "workday"];
     if (typeof freq !== "string" || !allowed.includes(freq as ThFreq)) {
-        throw new OpenApiError("VALIDATION", "repeat.freq 必须是 daily / weekly / monthly / workday / weeklyCount / monthlyCount。");
+        throw new OpenApiError("VALIDATION", "repeat.freq 必须是 daily / weekly / monthly / yearly / workday / weeklyCount / monthlyCount。");
     }
     const thFreq = freq as ThFreq;
     if (kind === "task" && (thFreq === "weeklyCount" || thFreq === "monthlyCount")) {
@@ -494,6 +495,22 @@ const parseRepeat = (value: unknown, kind: ThKind, anchor: ISODate): ThRepeat | 
             throw new OpenApiError("VALIDATION", "repeat.day 必须是 1..31 的整数。");
         }
         rule.day = day;
+    }
+    if (thFreq === "yearly") {
+        if (raw.month !== undefined) {
+            const month = Number(raw.month);
+            if (!Number.isInteger(month) || month < 1 || month > 12) {
+                throw new OpenApiError("VALIDATION", "repeat.month 必须是 1..12 的整数。");
+            }
+            rule.month = month;
+        }
+        if (raw.day !== undefined) {
+            const day = Number(raw.day);
+            if (!Number.isInteger(day) || day < 1 || day > 31) {
+                throw new OpenApiError("VALIDATION", "repeat.day 必须是 1..31 的整数。");
+            }
+            rule.day = day;
+        }
     }
     if (thFreq === "weeklyCount" || thFreq === "monthlyCount") {
         const count = raw.count === undefined ? 1 : Number(raw.count);

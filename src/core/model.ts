@@ -1,19 +1,21 @@
-import {dayOf, isValidISO, todayISO, weekdayISO, type ISODate} from "./date";
+import {dayOf, isValidISO, monthOf, todayISO, weekdayISO, type ISODate} from "./date";
 
 export const DATA_VERSION = 1;
 
 export type ThKind = "task" | "habit";
 /** 0 无，1 低，2 中，3 高 */
 export type ThPriority = 0 | 1 | 2 | 3;
-export type ThFreq = "daily" | "weekly" | "monthly" | "weeklyCount" | "monthlyCount" | "workday";
+export type ThFreq = "daily" | "weekly" | "monthly" | "yearly" | "weeklyCount" | "monthlyCount" | "workday";
 
 export interface ThRepeat {
     freq: ThFreq;
-    /** 间隔：每 interval 天 / 周 / 月，>= 1（工作日与按次数重复时为 1） */
+    /** 间隔：每 interval 天 / 周 / 月 / 年，>= 1（工作日与按次数重复时为 1） */
     interval: number;
     /** freq=weekly 时生效：1=周一 … 7=周日，升序去重 */
     weekdays?: number[];
-    /** freq=monthly 时生效：每月几号，1..31（遇到小月自动压到当月最后一天；31 即每月最后一天） */
+    /** freq=yearly 时生效：每年几月，1..12 */
+    month?: number;
+    /** freq=monthly / yearly 时生效：每月或每年几号，1..31（遇到小月自动压到当月最后一天；monthly 时 31 即每月最后一天） */
     day?: number;
     /** freq=weeklyCount / monthlyCount 时生效：每周 / 每月任意完成 count 次 */
     count?: number;
@@ -241,6 +243,17 @@ export const normalizeRepeat = (input: unknown, anchor: ISODate): ThRepeat | nul
             ? dayRaw
             : Math.min(31, Math.max(1, Number(anchor.slice(8, 10))));
         return {freq: "monthly", interval, day, ...(skipHolidays ? {skipHolidays: true} : {})};
+    }
+    if (raw.freq === "yearly") {
+        const monthRaw = Number(raw.month);
+        const month = Number.isInteger(monthRaw) && monthRaw >= 1 && monthRaw <= 12
+            ? monthRaw
+            : Math.min(12, Math.max(1, monthOf(anchor)));
+        const dayRaw = Number(raw.day);
+        const day = Number.isInteger(dayRaw) && dayRaw >= 1 && dayRaw <= 31
+            ? dayRaw
+            : Math.min(31, Math.max(1, dayOf(anchor)));
+        return {freq: "yearly", interval, month, day};
     }
     if (raw.freq === "weeklyCount") {
         const countRaw = Number(raw.count);

@@ -12,6 +12,7 @@ import type {OpenApiHealth} from "../core/openapi";
 import type {PluginSettings} from "../core/settings";
 import type {DashboardRow} from "./dashboard";
 import {
+    fmt,
     minutesText,
     percentText,
     priorityText,
@@ -165,6 +166,9 @@ export const encodeRepeatValue = (rule: ThRepeat): string => {
         }
         return rule.day ? `monthly:${rule.day}` : "monthly";
     }
+    if (rule.freq === "yearly") {
+        return rule.month && rule.day ? `yearly:${rule.month}-${rule.day}` : "yearly";
+    }
     return "keep";
 };
 
@@ -190,6 +194,18 @@ export const repeatSelectLabel = (value: string, t: TFunc): string => {
             return `${t("repeatWeekly", "每周")}${days.map((day) => REPEAT_WEEKDAY_CN[day - 1]).join("、")}`;
         }
         return t("repeatWeekly", "每周");
+    }
+    if (value === "yearly") {
+        return t("repeatYearly", "每年");
+    }
+    if (value.startsWith("yearly:")) {
+        const parts = value.slice("yearly:".length).split("-").map(Number);
+        const month = parts[0];
+        const day = parts[1];
+        if (Number.isInteger(month) && month >= 1 && month <= 12 && Number.isInteger(day) && day >= 1 && day <= 31) {
+            return fmt(t("repeatYearlyDay", "每年 {m} 月 {d} 日"), {m: month, d: day});
+        }
+        return t("repeatYearly", "每年");
     }
     if (value === "monthly") {
         return t("repeatMonthly", "每月");
@@ -224,6 +240,20 @@ export const decodeRepeatSelectValue = (value: string, due?: string): ThRepeat |
         return {freq: "daily", interval: 1};
     }
     const dueDate = due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? new Date(`${due}T00:00:00`) : new Date();
+    if (value === "yearly" || value.startsWith("yearly:")) {
+        let month = dueDate.getMonth() + 1;
+        let day = dueDate.getDate();
+        if (value.startsWith("yearly:")) {
+            const parts = value.slice("yearly:".length).split("-").map(Number);
+            if (Number.isInteger(parts[0]) && parts[0] >= 1 && parts[0] <= 12) {
+                month = parts[0];
+            }
+            if (Number.isInteger(parts[1]) && parts[1] >= 1 && parts[1] <= 31) {
+                day = parts[1];
+            }
+        }
+        return {freq: "yearly", interval: 1, month, day};
+    }
     if (value === "weekly" || value.startsWith("weekly:")) {
         const days = value.startsWith("weekly:")
             ? value.slice("weekly:".length).split(",").map(Number).filter((day) => day >= 1 && day <= 7)
