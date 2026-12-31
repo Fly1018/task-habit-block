@@ -73,7 +73,6 @@ import {
     resolveTaskView,
     shiftMonthKey,
     sortTaskRows,
-    taskQuadrant,
     timelineBucketFor,
     TIMELINE_BUCKETS,
     TASK_DENSITIES,
@@ -82,7 +81,6 @@ import {
     toggleEnabledTaskView,
     toggleTaskSortCriterion,
     toggleTaskSortCriterionDir,
-    type QuadrantKey,
     type TaskDensity,
     type TaskGroupMode,
     type TaskProjectGroup,
@@ -139,9 +137,12 @@ import DashboardSummary from "./svelte/DashboardSummary.svelte";
 import DashboardTabs from "./svelte/DashboardTabs.svelte";
 import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
+import KanbanView from "./svelte/KanbanView.svelte";
+import MatrixView from "./svelte/MatrixView.svelte";
 import TaskCard from "./svelte/TaskCard.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
+import {buildKanbanColumns, buildMatrixCells} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     dueText,
@@ -3041,9 +3042,9 @@ export class DashboardView {
             container.append(cal);
             this.restoreCalendarScroll(cal);
         } else if (view === "kanban") {
-            container.append(this.buildKanban(list));
+            this.appendKanbanView(container, list);
         } else if (view === "matrix") {
-            container.append(this.buildMatrix(list));
+            this.appendMatrixView(container, list);
         } else if (view === "week") {
             container.append(this.buildWeekView());
         } else if (list.length === 0 && view !== "timeline") {
@@ -4644,6 +4645,46 @@ export class DashboardView {
         this.rowInstances.push(instance);
     }
 
+    private appendKanbanView(parent: HTMLElement, rows: DashboardRow[]): void {
+        const columns = buildKanbanColumns(
+            rows,
+            (items) => this.taskProjectGroups(items as DashboardRow[]),
+            this.t,
+        );
+        const instance = mount(KanbanView, {
+            target: parent,
+            props: {
+                columns,
+                projects: this.deps.getSettings().projects,
+                today: todayISO(),
+                busyIds: Array.from(this.busy),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
+    private appendMatrixView(parent: HTMLElement, rows: DashboardRow[]): void {
+        const today = todayISO();
+        const cells = buildMatrixCells(
+            rows,
+            today,
+            (items) => this.taskProjectGroups(items as DashboardRow[]),
+            this.t,
+        );
+        const instance = mount(MatrixView, {
+            target: parent,
+            props: {
+                cells,
+                projects: this.deps.getSettings().projects,
+                today,
+                busyIds: Array.from(this.busy),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
     /* ------------------------------------------------------------------ */
     /* v0.15 多视图：列表 / 看板 / 四象限 / 日历 / 时间线 / 表格           */
     /* 所有视图共用 filteredTasks() 与 mutate()，无独立数据存储           */
@@ -5239,58 +5280,6 @@ export class DashboardView {
         return input;
     }
 
-    private buildKanban(rows: DashboardRow[]): HTMLElement {
-        const t = this.t;
-        const board = el("section", "thb-kb");
-        const columns: {status: ThTaskStatus; emptyKey: string; emptyText: string}[] = [
-            {status: "todo", emptyKey: "kanbanEmptyTodo", emptyText: "暂无待办任务"},
-            {status: "doing", emptyKey: "kanbanEmptyDoing", emptyText: "暂无进行中的任务"},
-            {status: "done", emptyKey: "kanbanEmptyDone", emptyText: "拖到这里标记完成"},
-            {status: "cancelled", emptyKey: "kanbanEmptyCancelled", emptyText: "拖到这里取消任务"},
-        ];
-        for (const column of columns) {
-            const items = rows.filter((row) => (row.data.repeat
-                ? column.status === "todo"
-                : taskStatus(row.data) === column.status));
-            const col = el("div", `thb-kb__col thb-kb__col--${column.status}${items.length === 0 ? " is-empty" : ""}`);
-            col.dataset.status = column.status;
-            const head = el("div", "thb-kb__head");
-            head.append(
-                el("span", `thb-kb__dot thb-kb__dot--${column.status}`),
-                el("span", "thb-kb__title", statusText(column.status, t)),
-                el("span", "thb-kb__count", String(items.length)),
-            );
-            const body = el("div", "thb-kb__body");
-            if (items.length === 0) {
-                body.append(el("div", "thb-kb__empty", t(column.emptyKey, column.emptyText)));
-            } else {
-                const groups = this.taskProjectGroups(items);
-                if (groups) {
-                    for (const group of groups) {
-                        const sub = el(
-                            "div",
-                            `thb-pgroup-mini${group.project ? ` is-color-${group.project.color}` : " is-ungrouped"}`,
-                        );
-                        sub.dataset.groupKey = group.key;
-                        const stack = el("div", "thb-pgroup-mini__cards");
-                        for (const row of group.rows) {
-                            this.appendTaskCard(stack, row, {draggable: true});
-                        }
-                        sub.append(this.buildProjectGroupHead(group, true), stack);
-                        body.append(sub);
-                    }
-                } else {
-                    for (const row of items) {
-                        this.appendTaskCard(body, row, {draggable: true});
-                    }
-                }
-            }
-            col.append(head, body);
-            board.append(col);
-        }
-        return board;
-    }
-
     /** v0.24 周视图（原「周计划」升级）：与全部任务共用数据，按天 7 列投影。 */
     private buildWeekView(): HTMLElement {
         const t = this.t;
@@ -5474,61 +5463,6 @@ export class DashboardView {
         });
         wrap.append(grid);
         return wrap;
-    }
-
-    private buildMatrix(rows: DashboardRow[]): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const groups: Record<QuadrantKey, DashboardRow[]> = {q1: [], q2: [], q3: [], q4: []};
-        for (const row of rows) {
-            groups[taskQuadrant(row.data, today)].push(row);
-        }
-        const defs: {key: QuadrantKey; label: string; hint: string}[] = [
-            {key: "q1", label: t("quadrantQ1", "重要且紧急"), hint: t("quadrantQ1Hint", "立即处理")},
-            {key: "q2", label: t("quadrantQ2", "重要不紧急"), hint: t("quadrantQ2Hint", "计划推进")},
-            {key: "q3", label: t("quadrantQ3", "紧急不重要"), hint: t("quadrantQ3Hint", "尽快处理或委派")},
-            {key: "q4", label: t("quadrantQ4", "不重要不紧急"), hint: t("quadrantQ4Hint", "有空再做")},
-        ];
-        const grid = el("section", "thb-mx");
-        for (const def of defs) {
-            const items = groups[def.key];
-            const cell = el("div", `thb-mx__cell thb-mx__cell--${def.key}`);
-            const head = el("div", "thb-mx__head");
-            const titleWrap = el("div", "thb-mx__titles");
-            titleWrap.append(
-                el("span", "thb-mx__label", def.label),
-                el("span", "thb-mx__hint", def.hint),
-            );
-            head.append(titleWrap, el("span", "thb-mx__count", String(items.length)));
-            const body = el("div", "thb-mx__body");
-            if (items.length === 0) {
-                body.append(el("div", "thb-kb__empty", t("kanbanColumnEmpty", "暂无任务")));
-            } else {
-                const groups = this.taskProjectGroups(items);
-                if (groups) {
-                    for (const group of groups) {
-                        const sub = el(
-                            "div",
-                            `thb-pgroup-mini${group.project ? ` is-color-${group.project.color}` : " is-ungrouped"}`,
-                        );
-                        sub.dataset.groupKey = group.key;
-                        const stack = el("div", "thb-pgroup-mini__cards");
-                        for (const row of group.rows) {
-                            this.appendTaskCard(stack, row);
-                        }
-                        sub.append(this.buildProjectGroupHead(group, true), stack);
-                        body.append(sub);
-                    }
-                } else {
-                    for (const row of items) {
-                        this.appendTaskCard(body, row);
-                    }
-                }
-            }
-            cell.append(head, body);
-            grid.append(cell);
-        }
-        return grid;
     }
 
     private restoreCalendarScroll(cal: HTMLElement): void {
