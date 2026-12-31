@@ -133,6 +133,7 @@ import ViewBar from "./svelte/ViewBar.svelte";
 import AiView from "./svelte/AiView.svelte";
 import PomodoroSettings from "./svelte/PomodoroSettings.svelte";
 import FocusModal from "./svelte/FocusModal.svelte";
+import ReminderSettings from "./svelte/ReminderSettings.svelte";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
@@ -864,7 +865,26 @@ export class DashboardView {
             sections.append(section);
         };
         // v0.26.1：三块设置在同一窗口内连续展示，不再按分页替换内容
-        addSection("reminder", this.buildReminderSettingsPage());
+        const reminderHost = document.createElement("div");
+        const reminderInstance = mount(ReminderSettings, {
+            target: reminderHost,
+            props: {
+                settings: {
+                    reminderEnabled: this.deps.getSettings().reminderEnabled,
+                    reminderTime: this.deps.getSettings().reminderTime,
+                    reminderLeadDays: this.deps.getSettings().reminderLeadDays,
+                },
+                permission: this.deps.getDesktopPermission?.() ?? "unsupported",
+                t: this.t,
+                onLeadChange: (days: number) => {
+                    void this.deps.updateSettings({reminderLeadDays: days}).catch((error) => {
+                        showMessage((error as {msg?: string})?.msg || this.t("saveFailed", "保存失败"), 4000, "error");
+                    });
+                },
+            },
+        });
+        this.settingsExtraInstances.push(reminderInstance);
+        addSection("reminder", reminderHost);
         addSection("feishu", this.buildFeishuSettingsPage());
         const pomoHost = document.createElement("div");
         const pomoInstance = mount(PomodoroSettings, {
@@ -993,95 +1013,6 @@ export class DashboardView {
     }
 
     /** 设置弹窗 · 桌面提醒分页：原头部提醒开关与提醒设置浮层完整迁入。 */
-    private buildReminderSettingsPage(): HTMLElement {
-        const t = this.t;
-        const settings = this.deps.getSettings();
-        const permission = this.deps.getDesktopPermission?.() ?? "unsupported";
-        const page = el("div", "thb-settings-page thb-settings-reminder");
-        const card = el("section", "thb-settings-card");
-        const head = el("div", "thb-settings-card__head");
-        head.append(
-            el("div", "thb-settings-card__title", `🔔 ${t("reminderPanelTitle", "桌面提醒")}`),
-            el("div", "thb-settings-card__desc", t("reminderPanelSub", "每天一次 · 系统通知")),
-        );
-        card.append(head);
-
-        const toggleRow = el("label", "thb-settings-switch");
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.dataset.remindField = "enabled";
-        checkbox.checked = settings.reminderEnabled;
-        const toggleCopy = el("span", "thb-settings-switch__copy");
-        const toggleHint = el("span", "thb-settings-switch__desc", fmt(
-            t("reminderToggleHint", "每天 {time} 通过系统桌面通知提醒到期任务和未打卡习惯"),
-            {time: settings.reminderTime},
-        ));
-        toggleHint.dataset.remindToggleHint = "1";
-        toggleCopy.append(
-            el("span", "thb-settings-switch__label", t("reminderToggle", "桌面提醒")),
-            toggleHint,
-        );
-        toggleRow.append(checkbox, toggleCopy);
-        card.append(toggleRow);
-
-        const rows = el("div", "thb-settings-rows");
-        const timeRow = el("label", "thb-settings-row");
-        const timeInput = document.createElement("input");
-        timeInput.type = "time";
-        timeInput.className = "b3-text-field thb-input thb-settings-row__control";
-        timeInput.value = settings.reminderTime;
-        timeInput.dataset.remindField = "time";
-        timeInput.step = "60";
-        timeRow.append(el("span", "thb-settings-row__label", t("reminderTimeLabel", "每天提醒时间")), timeInput);
-
-        const leadRow = el("label", "thb-settings-row");
-        const leadSelect = document.createElement("select");
-        leadSelect.className = "b3-select thb-select thb-settings-row__control";
-        leadSelect.dataset.remindField = "lead";
-        for (const days of [0, 1, 2, 3, 7]) {
-            const option = document.createElement("option");
-            option.value = String(days);
-            option.textContent = days === 0
-                ? t("reminderLeadSameDay", "当天")
-                : fmt(t("reminderLeadDays", "提前 {n} 天"), {n: days});
-            leadSelect.append(option);
-        }
-        leadSelect.value = String([0, 1, 2, 3, 7].includes(settings.reminderLeadDays) ? settings.reminderLeadDays : 0);
-        leadRow.append(el("span", "thb-settings-row__label", t("reminderLeadLabel", "提前提醒")), leadSelect);
-        rows.append(timeRow, leadRow);
-        card.append(rows);
-
-        const permissionCopy = permission === "granted"
-            ? t("reminderPermGranted", "系统通知已开启")
-            : permission === "denied"
-                ? t("reminderPermDenied", "系统通知已被拒绝，请在系统设置中允许")
-                : permission === "default"
-                    ? t("reminderPermDefault", "尚未开启系统通知")
-                    : t("reminderPermUnsupported", "当前环境不支持系统通知，将用思源内提示");
-        const status = el("div", `thb-settings-status is-${permission}`);
-        status.append(el("span", "thb-settings-status__dot"), el("span", "", permissionCopy));
-        if (permission === "default") {
-            const allow = el("button", "thb-settings-status__allow", t("reminderPermAllow", "开启系统通知"));
-            allow.type = "button";
-            allow.dataset.action = "reminder-request-permission";
-            status.append(allow);
-        }
-        card.append(status);
-
-        const actions = el("div", "thb-settings-card__actions");
-        const test = el("button", "thb-btn thb-btn--soft", t("reminderTest", "发送测试通知"));
-        test.type = "button";
-        test.dataset.action = "reminder-test";
-        actions.append(test);
-        card.append(actions);
-        card.append(el("div", "thb-settings-hint", t(
-            "reminderHint",
-            "每天到达提醒时间后只提醒一次；提前天数按截止日期计算，已逾期任务和未打卡习惯始终包含。点击系统通知可打开任务与习惯面板。",
-        )));
-        page.append(card);
-        return page;
-    }
-
     /** v0.33 设置弹窗 · 杂项：快速新增默认只存插件数据，可改为写入收件箱 / 每日日记 / 指定文档。 */
     private buildMiscSettingsPage(): HTMLElement {
         const t = this.t;
