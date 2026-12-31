@@ -108,7 +108,6 @@ import {anchorOf, bestStreak, currentStreak, currentWeek, heatmapWeeks, monthRan
 import {
     dedupeRowsById,
     dedupeRowsByTitle,
-    isDueFilter,
     isWeekPresetActive,
     matchesDueFilter,
     weekRange,
@@ -118,7 +117,6 @@ import {
     buildAI,
     buildFocusModal,
     buildInsights,
-    buildPicker,
     buildPomodoroSettings,
     buildQuickAdd,
     buildToday,
@@ -137,13 +135,15 @@ import {
     type OpenApiUiState,
 } from "./dashboardExt";
 import {ICON_REFRESH, ICON_TRASH, iconSpan} from "./icons";
+import BulkBar from "./svelte/BulkBar.svelte";
+import DashboardFilters from "./svelte/DashboardFilters.svelte";
 import DashboardHeader from "./svelte/DashboardHeader.svelte";
 import DashboardSubTabs from "./svelte/DashboardSubTabs.svelte";
 import DashboardSummary from "./svelte/DashboardSummary.svelte";
 import DashboardTabs from "./svelte/DashboardTabs.svelte";
 import FooterHint from "./svelte/FooterHint.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
-import type {MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
+import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     bestStreakText,
     dueText,
@@ -353,12 +353,7 @@ export class DashboardView {
     /** 单日习惯胶囊 / 已完成折叠条的展开状态（只影响展示）。 */
     private readonly weekExpandedHabits = new Set<string>();
     private readonly weekExpandedDone = new Set<string>();
-    private weekPresetEl: HTMLButtonElement | null = null;
-    private customRangeEl: HTMLElement | null = null;
-    private customFromInput: HTMLInputElement | null = null;
-    private customToInput: HTMLInputElement | null = null;
-    private todayPickerOpen = false;
-    private filterSaveOpen = false;
+    private todayPickerOpen = false;    private filterSaveOpen = false;
     private quickAddOpen = false;
     private quickAddKind: "task" | "habit" = "task";
     private miscDocs: DocOption[] = [];
@@ -404,7 +399,6 @@ export class DashboardView {
     private readonly icsState: IcsUiState = defaultIcsUiState();
     private readonly openApiState: OpenApiUiState = defaultOpenApiUiState();
     private readonly delayedTimers: number[] = [];
-    private searchTimer: number | null = null;
     private refreshing: Promise<void> | null = null;
     /**
      * 刚在面板里勾选过的行：内核的 SQL 索引比 writeEntity 返回略慢，
@@ -430,7 +424,10 @@ export class DashboardView {
     private subTabsEl: HTMLElement | null = null;
     private subTabsProps: SubTabsProps | null = null;
     private subTabsInstance: Record<string, any> | null = null;
-    private filtersEl: HTMLElement | null = null;
+    private filtersProps: FiltersProps | null = null;
+    private filtersInstance: Record<string, any> | null = null;
+    private bulkProps: BulkProps | null = null;
+    private bulkInstance: Record<string, any> | null = null;
     private viewBarEl: HTMLElement | null = null;
     private taskView: TaskViewMode = "list";
     /** 视图管理面板是否展开（总览面板与嵌入块各自记忆展开状态）。 */
@@ -446,10 +443,6 @@ export class DashboardView {
     private calendarScrollPending: "auto" | "top" | null = null;
     private draggingTaskId: string | null = null;
     private statusGroup: HTMLElement | null = null;
-    private dueSelect: HTMLElement | null = null;
-    private searchInput: HTMLInputElement | null = null;
-    private savedFiltersEl: HTMLElement | null = null;
-    private bulkEl: HTMLElement | null = null;
     private listEl: HTMLElement | null = null;
 
     constructor(container: HTMLElement, deps: DashboardDeps, embed?: DashboardEmbedOptions) {
@@ -576,65 +569,85 @@ export class DashboardView {
         taskbar.append(this.subTabsEl, this.viewBarEl);
         this.container.append(taskbar);
 
-        this.filtersEl = el("div", "thb-dash__filters");
-        this.statusGroup = el("div", "thb-dash__seg");
-        for (const status of ["open", "all", "done", "cancelled"] as StatusFilter[]) {
-            const button = el("button", "thb-dash__seg-btn");
-            button.type = "button";
-            button.dataset.role = "status";
-            button.dataset.status = status;
-            button.textContent = status === "open"
-                ? t("filterOpen", "未完成")
-                : status === "all"
-                    ? t("filterAll", "全部")
-                    : status === "done"
-                        ? t("filterDone", "已完成")
-                        : t("filterCancelled", "已取消");
-            this.statusGroup.append(button);
-        }
-        const dueOptions: [DueFilter, string][] = [
-            ["all", t("dueFilterAll", "全部日期")],
-            ["today", t("dueFilterToday", "今天到期")],
-            ["overdue", t("dueFilterOverdue", "已逾期")],
-            ["week", t("dueFilterWeek", "本周")],
-            ["custom", t("dueFilterCustom", "自定义日期")],
-        ];
-        this.dueSelect = buildPicker("due", dueOptions, "all");
-        this.dueSelect.classList.add("thb-dash__duepick");
-        this.dueSelect.dataset.role = "due";
-        // v0.24：周计划降级为「全部任务」下的显性快捷预设，一键应用 全部任务 + 未完成 + 本周 + 周视图 + 按天
-        this.weekPresetEl = el("button", "thb-weekpreset");
-        this.weekPresetEl.type = "button";
-        this.weekPresetEl.dataset.action = "week-preset";
-        this.weekPresetEl.title = t("weekPresetHint", "一键查看本周排期：未完成 · 本周（周一至周日）· 周视图 · 按天");
-        this.weekPresetEl.append(
-            el("span", "thb-weekpreset__icon", "🗓"),
-            el("span", "thb-weekpreset__label", t("weekPreset", "本周排期")),
-        );
-        this.customRangeEl = el("div", "thb-daterange");
-        this.customFromInput = el("input", "b3-text-field thb-daterange__input");
-        this.customFromInput.type = "date";
-        this.customFromInput.dataset.role = "custom-from";
-        this.customFromInput.title = t("dueFilterCustomFrom", "开始日期");
-        this.customFromInput.setAttribute("aria-label", t("dueFilterCustomFrom", "开始日期"));
-        this.customToInput = el("input", "b3-text-field thb-daterange__input");
-        this.customToInput.type = "date";
-        this.customToInput.dataset.role = "custom-to";
-        this.customToInput.title = t("dueFilterCustomTo", "结束日期");
-        this.customToInput.setAttribute("aria-label", t("dueFilterCustomTo", "结束日期"));
-        this.customRangeEl.append(this.customFromInput, el("span", "thb-daterange__sep", "–"), this.customToInput);
-        this.customRangeEl.hidden = true;
-        this.searchInput = el("input", "b3-text-field thb-dash__search");
-        this.searchInput.type = "text";
-        this.searchInput.dataset.role = "search";
-        this.searchInput.placeholder = t("searchPlaceholder", "搜索标题或标签…");
-        this.savedFiltersEl = el("div", "thb-saved-filters");
-        // 保存筛选并入第二层过滤条末尾，存在时才显示，不再单独占一行
-        this.filtersEl.append(this.statusGroup, this.weekPresetEl, this.dueSelect, this.customRangeEl, this.searchInput, this.savedFiltersEl);
-        this.container.append(this.filtersEl);
+        this.filtersProps = createReactiveProps<FiltersProps>({
+            visible: false,
+            showTaskFilters: true,
+            status: this.filters.status,
+            weekPresetActive: false,
+            due: this.filters.due,
+            customVisible: false,
+            customFrom: "",
+            customTo: "",
+            query: this.filters.query,
+            savedVisible: false,
+            savedFilters: [],
+            saveOpen: false,
+            t,
+            callbacks: {
+                onStatus: (status) => {
+                    this.filters.status = status;
+                    this.render();
+                },
+                onDue: (due) => {
+                    this.filters.due = due;
+                    if (due === "week") {
+                        this.weekOffset = 0;
+                    } else if (due === "custom") {
+                        const today = todayISO();
+                        if (!isValidISO(this.filters.customFrom)) {
+                            this.filters.customFrom = today;
+                        }
+                        if (!isValidISO(this.filters.customTo)) {
+                            this.filters.customTo = addDays(today, 6);
+                        }
+                        if ((this.filters.customFrom as string) > (this.filters.customTo as string)) {
+                            this.filters.customTo = this.filters.customFrom;
+                        }
+                    }
+                    this.render();
+                },
+                onCustomFrom: (value) => {
+                    if (isValidISO(value)) {
+                        this.filters.customFrom = value;
+                    }
+                    if (isValidISO(this.filters.customFrom) && isValidISO(this.filters.customTo) && (this.filters.customFrom as string) > (this.filters.customTo as string)) {
+                        this.filters.customTo = this.filters.customFrom;
+                    }
+                    this.render();
+                },
+                onCustomTo: (value) => {
+                    if (isValidISO(value)) {
+                        this.filters.customTo = value;
+                    }
+                    if (isValidISO(this.filters.customFrom) && isValidISO(this.filters.customTo) && (this.filters.customTo as string) < (this.filters.customFrom as string)) {
+                        this.filters.customFrom = this.filters.customTo;
+                    }
+                    this.render();
+                },
+                onSearch: (value) => {
+                    this.filters.query = value;
+                    this.render();
+                },
+            },
+        });
+        this.filtersInstance = mount(DashboardFilters, {
+            target: this.container,
+            props: this.filtersProps,
+        });
 
-        this.bulkEl = el("div", "thb-bulk");
-        this.container.append(this.bulkEl);
+        this.bulkProps = createReactiveProps<BulkProps>({
+            visible: false,
+            selectedCount: 0,
+            allSelected: false,
+            someSelected: false,
+            disabled: true,
+            menu: null,
+            t,
+        });
+        this.bulkInstance = mount(BulkBar, {
+            target: this.container,
+            props: this.bulkProps,
+        });
 
         this.listEl = el("div", "thb-dash__list");
         this.container.append(this.listEl);
@@ -695,79 +708,6 @@ export class DashboardView {
             if (tab !== this.tab) {
                 this.activateTab(tab);
             }
-        }, {signal});
-        this.statusGroup.addEventListener("click", (event) => {
-            const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-status]");
-            if (!target) {
-                return;
-            }
-            this.filters.status = target.dataset.status === "all"
-                || target.dataset.status === "done"
-                || target.dataset.status === "cancelled"
-                ? target.dataset.status as StatusFilter
-                : "open";
-            this.render();
-        }, {signal});
-        this.dueSelect.addEventListener("click", (event) => {
-            const item = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-pick-value]");
-            if (!item) {
-                return;
-            }
-            const value = item.dataset.pickValue ?? "all";
-            this.filters.due = isDueFilter(value) ? value : "all";
-            if (this.filters.due === "week") {
-                // 手动选择「本周」时回到当前自然周
-                this.weekOffset = 0;
-            } else if (this.filters.due === "custom") {
-                const today = todayISO();
-                if (!isValidISO(this.filters.customFrom)) {
-                    this.filters.customFrom = today;
-                }
-                if (!isValidISO(this.filters.customTo)) {
-                    this.filters.customTo = addDays(today, 6);
-                }
-                if ((this.filters.customFrom as string) > (this.filters.customTo as string)) {
-                    this.filters.customTo = this.filters.customFrom;
-                }
-            }
-            this.render();
-        }, {signal});
-        // 点击筛选下拉以外的区域时收起菜单
-        this.container.addEventListener("click", (event) => {
-            const picker = this.dueSelect;
-            if (picker?.hasAttribute("open") && !picker.contains(event.target as Node)) {
-                picker.removeAttribute("open");
-            }
-        }, {signal});
-        this.customFromInput.addEventListener("change", () => {
-            const value = this.customFromInput?.value ?? "";
-            if (isValidISO(value)) {
-                this.filters.customFrom = value;
-            }
-            if (isValidISO(this.filters.customFrom) && isValidISO(this.filters.customTo) && (this.filters.customFrom as string) > (this.filters.customTo as string)) {
-                this.filters.customTo = this.filters.customFrom;
-            }
-            this.render();
-        }, {signal});
-        this.customToInput.addEventListener("change", () => {
-            const value = this.customToInput?.value ?? "";
-            if (isValidISO(value)) {
-                this.filters.customTo = value;
-            }
-            if (isValidISO(this.filters.customFrom) && isValidISO(this.filters.customTo) && (this.filters.customTo as string) < (this.filters.customFrom as string)) {
-                this.filters.customFrom = this.filters.customTo;
-            }
-            this.render();
-        }, {signal});
-        this.searchInput.addEventListener("input", () => {
-            if (this.searchTimer !== null) {
-                window.clearTimeout(this.searchTimer);
-            }
-            this.searchTimer = window.setTimeout(() => {
-                this.searchTimer = null;
-                this.filters.query = (this.searchInput?.value ?? "").trim().toLocaleLowerCase();
-                this.render();
-            }, 120);
         }, {signal});
         this.container.addEventListener("input", (event) => {
             const target = event.target as HTMLElement | null;
@@ -1765,9 +1705,6 @@ export class DashboardView {
                     this.filters.status = "open";
                     this.filters.due = kind === "overdue" ? "overdue" : "all";
                     this.filters.query = "";
-                    if (this.searchInput) {
-                        this.searchInput.value = "";
-                    }
                     if (this.tab !== "task") {
                         this.activateTab("task");
                     } else {
@@ -2655,7 +2592,7 @@ export class DashboardView {
             void unmount(this.footerInstance);
             this.footerInstance = null;
         }
-        for (const instance of [this.summaryInstance, this.tabsInstance, this.subTabsInstance]) {
+        for (const instance of [this.summaryInstance, this.tabsInstance, this.subTabsInstance, this.filtersInstance, this.bulkInstance]) {
             if (instance) {
                 void unmount(instance);
             }
@@ -2663,12 +2600,10 @@ export class DashboardView {
         this.summaryInstance = null;
         this.tabsInstance = null;
         this.subTabsInstance = null;
+        this.filtersInstance = null;
+        this.bulkInstance = null;
         this.footerAnchor?.remove();
         this.footerAnchor = null;
-        if (this.searchTimer !== null) {
-            window.clearTimeout(this.searchTimer);
-            this.searchTimer = null;
-        }
         if (this.reconcileTimer !== null) {
             window.clearTimeout(this.reconcileTimer);
             this.reconcileTimer = null;
@@ -3194,7 +3129,7 @@ export class DashboardView {
         }
         this.ensureTaskViewEnabled();
         if (!this.summaryEl || !this.tabsEl || !this.subTabsEl || !this.summaryProps || !this.tabsProps || !this.subTabsProps
-            || !this.listEl || !this.filtersEl || !this.statusGroup || !this.dueSelect) {
+            || !this.listEl || !this.filtersProps || !this.bulkProps) {
             return;
         }
         const t = this.t;
@@ -3283,25 +3218,16 @@ export class DashboardView {
         // filters / saved filters / bulk
         this.renderViewBar();
         const showFilterBar = this.tab === "task" || this.tab === "habit";
-        this.filtersEl.hidden = !showFilterBar;
         const showTaskFilters = this.tab === "task";
-        this.statusGroup.hidden = !showTaskFilters;
-        if (this.weekPresetEl) {
-            this.weekPresetEl.hidden = !showTaskFilters;
-            const presetActive = this.isWeekPresetActiveNow();
-            this.weekPresetEl.classList.toggle("is-active", presetActive);
-            this.weekPresetEl.setAttribute("aria-pressed", presetActive ? "true" : "false");
-        }
-        this.dueSelect.hidden = !showTaskFilters;
-        if (this.customRangeEl && this.customFromInput && this.customToInput) {
-            this.customRangeEl.hidden = !showTaskFilters || this.filters.due !== "custom";
-            this.customFromInput.value = isValidISO(this.filters.customFrom) ? this.filters.customFrom : "";
-            this.customToInput.value = isValidISO(this.filters.customTo) ? this.filters.customTo : "";
-        }
-        this.statusGroup.querySelectorAll<HTMLElement>("[data-status]").forEach((button) => {
-            button.classList.toggle("is-active", button.dataset.status === this.filters.status);
-        });
-        setPickerValue(this.dueSelect, this.filters.due);
+        this.filtersProps.visible = showFilterBar;
+        this.filtersProps.showTaskFilters = showTaskFilters;
+        this.filtersProps.status = this.filters.status;
+        this.filtersProps.weekPresetActive = this.isWeekPresetActiveNow();
+        this.filtersProps.due = this.filters.due;
+        this.filtersProps.customVisible = showTaskFilters && this.filters.due === "custom";
+        this.filtersProps.customFrom = isValidISO(this.filters.customFrom) ? this.filters.customFrom : "";
+        this.filtersProps.customTo = isValidISO(this.filters.customTo) ? this.filters.customTo : "";
+        this.filtersProps.query = this.filters.query;
         this.renderSavedFilters();
         this.renderBulk();
 
@@ -3374,71 +3300,34 @@ export class DashboardView {
     }
 
     private renderSavedFilters(): void {
-        if (!this.savedFiltersEl) {
+        if (!this.filtersProps) {
             return;
         }
-        this.savedFiltersEl.replaceChildren();
         if (this.tab !== "task") {
-            this.savedFiltersEl.hidden = true;
+            this.filtersProps.savedVisible = false;
+            this.filtersProps.savedFilters = [];
+            this.filtersProps.saveOpen = false;
             return;
         }
-        this.savedFiltersEl.hidden = false;
-        const t = this.t;
+        this.filtersProps.savedVisible = true;
         const saved = this.deps.getSettings().savedFilters;
-        if (saved.length > 0) {
-            const chips = el("div", "thb-saved__chips");
-            for (const filter of saved) {
-                const chip = el("span", "thb-saved-chip");
-                const apply = el("button", "thb-saved-chip__name", `🔖 ${filter.name}`);
-                apply.type = "button";
-                apply.dataset.action = "saved-apply";
-                apply.dataset.id = filter.id;
-                apply.title = `${filter.status} / ${filter.due}${filter.query ? ` / ${filter.query}` : ""}`;
-                const del = el("button", "thb-saved-chip__del", "×");
-                del.type = "button";
-                del.dataset.action = "saved-delete";
-                del.dataset.id = filter.id;
-                del.title = t("remove", "删除");
-                chip.append(apply, del);
-                chips.append(chip);
-            }
-            this.savedFiltersEl.append(chips);
-        }
-        if (this.filterSaveOpen) {
-            const form = el("div", "thb-saved-form");
-            const input = el("input", "b3-text-field thb-input thb-saved-form__input");
-            input.type = "text";
-            input.placeholder = t("savedFilterName", "给当前筛选起个名字…");
-            input.maxLength = 40;
-            const save = el("button", "thb-mini-btn is-active", t("save", "保存"));
-            save.type = "button";
-            save.dataset.action = "filter-save-confirm";
-            const cancel = el("button", "thb-mini-btn", t("cancel", "取消"));
-            cancel.type = "button";
-            cancel.dataset.action = "filter-save-cancel";
-            form.append(input, save, cancel);
-            this.savedFiltersEl.append(form);
-            window.setTimeout(() => input.focus(), 0);
-        } else {
-            const add = el("button", "thb-mini-btn thb-saved-add", `＋ ${t("savedFilterAdd", "保存当前筛选")}`);
-            add.type = "button";
-            add.dataset.action = "filter-save-open";
-            this.savedFiltersEl.append(add);
-        }
+        this.filtersProps.savedFilters = saved.map((filter) => ({
+            id: filter.id,
+            name: filter.name,
+            title: `${filter.status} / ${filter.due}${filter.query ? ` / ${filter.query}` : ""}`,
+        }));
+        this.filtersProps.saveOpen = this.filterSaveOpen;
     }
 
     private renderBulk(): void {
-        if (!this.bulkEl) {
+        if (!this.bulkProps) {
             return;
         }
-        this.bulkEl.replaceChildren();
         if (this.tab !== "task" || this.taskView !== "list") {
             this.bulkMenu = null;
-            this.bulkEl.hidden = true;
+            this.bulkProps.visible = false;
             return;
         }
-        this.bulkEl.hidden = false;
-        const t = this.t;
         const taskIds = new Set(this.taskRows().map((row) => row.id));
         for (const id of Array.from(this.selected)) {
             if (!taskIds.has(id)) {
@@ -3448,83 +3337,15 @@ export class DashboardView {
         const visible = this.filteredTasks();
         const allSelected = visible.length > 0 && visible.every((row) => this.selected.has(row.id));
         const someSelected = visible.some((row) => this.selected.has(row.id));
-        const left = el("label", "thb-bulk__all");
-        const allCheck = document.createElement("input");
-        allCheck.type = "checkbox";
-        allCheck.dataset.role = "bulk-all";
-        allCheck.checked = allSelected;
-        allCheck.indeterminate = someSelected && !allSelected;
-        allCheck.disabled = visible.length === 0;
-        left.append(allCheck, el("span", "", this.selected.size > 0
-            ? fmt(t("bulkSelected", "已选 {n} 项"), {n: this.selected.size})
-            : t("selectAll", "全选")));
-        this.bulkEl.append(left);
         if (this.selected.size === 0) {
             this.bulkMenu = null;
         }
-        if (this.selected.size > 0) {
-            const actions = el("div", "thb-bulk__actions");
-            const complete = el("button", "thb-mini-btn", `✓ ${t("bulkComplete", "标记完成")}`);
-            complete.type = "button";
-            complete.dataset.action = "bulk-complete";
-
-            // 多选菜单：不使用 details/summary，避免思源样式给触发器添加小三角
-            const postponeWrap = el("div", "thb-bulk__menu-wrap");
-            const postponeTrigger = el("button", `thb-mini-btn thb-bulk__trigger${this.bulkMenu === "postpone" ? " is-open" : ""}`, `⏰ ${t("postpone", "推迟")} ▾`);
-            postponeTrigger.type = "button";
-            postponeTrigger.dataset.action = "bulk-menu-toggle";
-            postponeTrigger.dataset.menu = "postpone";
-            postponeTrigger.setAttribute("aria-expanded", String(this.bulkMenu === "postpone"));
-            postponeWrap.append(postponeTrigger);
-            if (this.bulkMenu === "postpone") {
-                const postponeMenu = el("div", "thb-bulk__menu");
-                postponeMenu.append(el("div", "thb-bulk__menu-title", t("postponeMenuTitle", "推迟到")));
-                for (const [value, label] of [
-                    ["day", t("postponeDay", "推迟 1 天")],
-                    ["week", t("postponeWeek", "推迟 1 周")],
-                    ["month", t("postponeMonth", "推迟 1 个月")],
-                    ["custom", t("postponeCustom", "自定义日期")],
-                ]) {
-                    const btn = el("button", "thb-bulk__menu-item", label);
-                    btn.type = "button";
-                    btn.dataset.action = "bulk-postpone-set";
-                    btn.dataset.postpone = value;
-                    postponeMenu.append(btn);
-                }
-                postponeWrap.append(postponeMenu);
-            }
-
-            const priorityWrap = el("div", "thb-bulk__menu-wrap");
-            const priorityTrigger = el("button", `thb-mini-btn thb-bulk__trigger${this.bulkMenu === "priority" ? " is-open" : ""}`, `⚑ ${t("priorityLabel", "优先级")} ▾`);
-            priorityTrigger.type = "button";
-            priorityTrigger.dataset.action = "bulk-menu-toggle";
-            priorityTrigger.dataset.menu = "priority";
-            priorityTrigger.setAttribute("aria-expanded", String(this.bulkMenu === "priority"));
-            priorityWrap.append(priorityTrigger);
-            if (this.bulkMenu === "priority") {
-                const priorityMenu = el("div", "thb-bulk__menu");
-                priorityMenu.append(el("div", "thb-bulk__menu-title", t("bulkPriorityMenuTitle", "设置为")));
-                for (const value of [3, 2, 1, 0]) {
-                    const btn = el("button", "thb-bulk__menu-item", value === 0 ? t("priorityNone", "无优先级") : priorityText(value, t));
-                    btn.type = "button";
-                    btn.dataset.action = "bulk-priority-set";
-                    btn.dataset.priority = String(value);
-                    priorityMenu.append(btn);
-                }
-                priorityWrap.append(priorityMenu);
-            }
-
-            const del = el("button", "thb-mini-btn thb-bulk__delete");
-            del.type = "button";
-            del.dataset.action = "bulk-delete-open";
-            del.title = t("bulkDelete", "删除所选");
-            del.innerHTML = `${ICON_TRASH}<span>${t("bulkDelete", "删除所选")}</span>`;
-            const clear = el("button", "thb-mini-btn thb-bulk__clear", t("bulkClear", "取消选择"));
-            clear.type = "button";
-            clear.dataset.action = "bulk-clear";
-            actions.append(complete, postponeWrap, priorityWrap, del, clear);
-            this.bulkEl.append(actions);
-        }
+        this.bulkProps.visible = true;
+        this.bulkProps.selectedCount = this.selected.size;
+        this.bulkProps.allSelected = allSelected;
+        this.bulkProps.someSelected = someSelected;
+        this.bulkProps.disabled = visible.length === 0;
+        this.bulkProps.menu = this.bulkMenu;
     }
 
     private checkButton(row: DashboardRow, title: string, disabled = false): HTMLButtonElement {
@@ -5073,9 +4894,6 @@ export class DashboardView {
         this.filters.due = "week";
         this.filters.query = "";
         this.weekOffset = 0;
-        if (this.searchInput) {
-            this.searchInput.value = "";
-        }
         this.viewManageOpen = false;
         this.sortMenuOpen = false;
         this.viewSettingsOpen = false;
@@ -7458,7 +7276,7 @@ export class DashboardView {
 
     private async saveCurrentFilter(): Promise<void> {
         const t = this.t;
-        const input = this.savedFiltersEl?.querySelector<HTMLInputElement>(".thb-saved-form__input");
+        const input = this.container.querySelector<HTMLInputElement>(".thb-saved-form__input");
         const name = (input?.value ?? "").trim().slice(0, 40);
         if (!name) {
             showMessage(t("savedFilterNameRequired", "请给筛选起个名字"), 3000, "error");
@@ -7498,9 +7316,6 @@ export class DashboardView {
         if (filter.due === "custom") {
             this.filters.customFrom = filter.customFrom;
             this.filters.customTo = filter.customTo;
-        }
-        if (this.searchInput) {
-            this.searchInput.value = filter.query;
         }
         this.render();
     }
