@@ -94,7 +94,6 @@ import {
     type DueFilter,
 } from "../core/weekPlan";
 import {
-    buildInsights,
     defaultAIState,
     defaultIcsUiState,
     defaultOpenApiUiState,
@@ -132,6 +131,8 @@ import FocusModal from "./svelte/FocusModal.svelte";
 import SettingsModal from "./svelte/SettingsModal.svelte";
 import QuickAdd from "./svelte/QuickAdd.svelte";
 import TodayView from "./svelte/TodayView.svelte";
+import InsightsView from "./svelte/InsightsView.svelte";
+import {buildInsightsViewModel, type ReportDraftInput} from "./svelte/insightsModels";
 import {buildTodayViewModel} from "./svelte/todayModels";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
@@ -1503,9 +1504,6 @@ export class DashboardView {
             case "report-delete":
                 void this.deleteReport(id);
                 return;
-            case "report-save":
-                void this.saveReportFromForm();
-                return;
             case "report-copy":
                 void this.copyReport(id);
                 return;
@@ -2612,7 +2610,22 @@ export class DashboardView {
         } else if (this.tab === "project") {
             this.appendProjects(this.listEl, settings.projects);
         } else if (this.tab === "insights") {
-            this.listEl.append(buildInsights(this.extHost()));
+            const insightsInstance = mount(InsightsView, {
+                target: this.listEl,
+                props: {
+                    view: buildInsightsViewModel({
+                        t: this.t,
+                        today: todayISO(),
+                        rows: this.rows,
+                        settings,
+                        activeReportId: this.activeReportId,
+                    }),
+                    onSave: (input: ReportDraftInput) => {
+                        void this.saveReport(input);
+                    },
+                },
+            });
+            this.rowInstances.push(insightsInstance);
         } else if (this.tab === "ai") {
             const instance = mount(AiView, {
                 target: this.listEl,
@@ -4510,36 +4523,25 @@ export class DashboardView {
         return this.rows.map((row) => ({id: row.id, data: row.data, docTitle: row.sourceName}));
     }
 
-    private async saveReportFromForm(): Promise<void> {
+    private async saveReport(input: ReportDraftInput): Promise<void> {
         const t = this.t;
-        const builder = this.container.querySelector<HTMLElement>(".thb-report-builder");
-        if (!builder) {
-            return;
-        }
-        const nameInput = builder.querySelector<HTMLInputElement>('[data-report-field="name"]');
-        const sourceSelect = builder.querySelector<HTMLSelectElement>('[data-report-field="source"]');
-        const rangeSelect = builder.querySelector<HTMLSelectElement>('[data-report-field="rangeDays"]');
-        const groupSelect = builder.querySelector<HTMLSelectElement>('[data-report-field="groupBy"]');
         const metrics = Array.from(new Set(
-            Array.from(builder.querySelectorAll<HTMLInputElement>("[data-report-metric]"))
-                .filter((input) => input.checked)
-                .map((input) => input.dataset.reportMetric as ReportMetric)
-                .filter((metric) => REPORT_METRICS.includes(metric)),
+            input.metrics.filter((metric) => REPORT_METRICS.includes(metric)),
         ));
         if (metrics.length === 0) {
             showMessage(t("reportNoMetrics", "请至少勾选一个统计指标"), 3000, "error");
             return;
         }
-        const sourceValue = sourceSelect?.value ?? "task";
+        const sourceValue = input.source;
         const source: ReportSource = sourceValue === "habit" || sourceValue === "all" ? sourceValue : "task";
-        const rangeValue = Number(rangeSelect?.value ?? "30");
+        const rangeValue = Number(input.rangeDays);
         const rangeDays = rangeValue === 0 || rangeValue === 7 || rangeValue === 90 ? rangeValue : 30;
-        const groupValue = groupSelect?.value ?? "none";
+        const groupValue = input.groupBy;
         const groupBy: ReportGroup = groupValue === "tag" || groupValue === "priority" || groupValue === "source"
             ? groupValue
             : "none";
         const settings = this.deps.getSettings();
-        const name = (nameInput?.value ?? "").trim().slice(0, 60)
+        const name = (input.name ?? "").trim().slice(0, 60)
             || fmt(t("reportDefaultName", "自定义报表 {n}"), {n: settings.reports.length + 1});
         const config: ReportConfig = {
             id: `rpt_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
