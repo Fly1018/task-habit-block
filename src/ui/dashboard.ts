@@ -96,7 +96,6 @@ import {
 import {
     buildFocusModal,
     buildInsights,
-    buildPomodoroSettings,
     buildQuickAdd,
     buildToday,
     defaultAIState,
@@ -132,6 +131,7 @@ import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import ViewBar from "./svelte/ViewBar.svelte";
 import AiView from "./svelte/AiView.svelte";
+import PomodoroSettings from "./svelte/PomodoroSettings.svelte";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
@@ -361,6 +361,7 @@ export class DashboardView {
     private bulkDeleteProps: {view: ConfirmDeleteView; rootClass: string; cancelAction: string; confirmAction: string} | null = null;
     private bulkDeleteInstance: Record<string, any> | null = null;
     private postponeInstance: Record<string, any> | null = null;
+    private settingsExtraInstances: Record<string, any>[] = [];
     private headerInstance: Record<string, any> | null = null;
     private footerInstance: Record<string, any> | null = null;
     private footerAnchor: Comment | null = null;
@@ -794,7 +795,15 @@ export class DashboardView {
         this.container.append(modal);
     }
 
+    private clearSettingsExtraInstances(): void {
+        for (const instance of this.settingsExtraInstances) {
+            void unmount(instance);
+        }
+        this.settingsExtraInstances = [];
+    }
+
     private renderSettingsModal(): void {
+        this.clearSettingsExtraInstances();
         const oldBody = this.container.querySelector<HTMLElement>(".thb-settings-modal .thb-settings__body");
         if (oldBody) {
             this.settingsScrollTop = oldBody.scrollTop;
@@ -849,7 +858,16 @@ export class DashboardView {
         // v0.26.1：三块设置在同一窗口内连续展示，不再按分页替换内容
         addSection("reminder", this.buildReminderSettingsPage());
         addSection("feishu", this.buildFeishuSettingsPage());
-        addSection("pomodoro", buildPomodoroSettings(this.extHost()));
+        const pomoHost = document.createElement("div");
+        const pomoInstance = mount(PomodoroSettings, {
+            target: pomoHost,
+            props: {
+                pomo: normalizePomodoroSettings(this.deps.getSettings().pomodoro),
+                t: this.t,
+            },
+        });
+        this.settingsExtraInstances.push(pomoInstance);
+        addSection("pomodoro", pomoHost);
         addSection("misc", this.buildMiscSettingsPage());
         const tailSpacer = el("div", "thb-settings__tail-spacer");
         tailSpacer.setAttribute("aria-hidden", "true");
@@ -2432,6 +2450,7 @@ export class DashboardView {
         this.closeDeleteConfirm();
         this.closeBulkDeleteConfirm();
         this.closePostponeCustom();
+        this.clearSettingsExtraInstances();
         this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
     }
