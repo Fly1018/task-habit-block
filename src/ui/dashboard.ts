@@ -101,8 +101,6 @@ import {
     encodeRepeatValue,
     repeatSelectLabel,
     reportToMarkdown,
-    buildPomodoroStudio,
-    updatePomodoroClock,
     type AIState,
     type ExtHost,
     type IcsUiState,
@@ -132,6 +130,7 @@ import SettingsModal from "./svelte/SettingsModal.svelte";
 import QuickAdd from "./svelte/QuickAdd.svelte";
 import TodayView from "./svelte/TodayView.svelte";
 import InsightsView from "./svelte/InsightsView.svelte";
+import {buildPomodoroStudioView} from "./svelte/pomodoroStudioModels";
 import {buildInsightsViewModel, type ReportDraftInput} from "./svelte/insightsModels";
 import {buildTodayViewModel} from "./svelte/todayModels";
 import {buildAiViewModel} from "./svelte/aiModels";
@@ -800,8 +799,22 @@ export class DashboardView {
             target: this.container,
             props: {
                 t: this.t,
-                studio: buildPomodoroStudio(this.extHost()),
+                view: buildPomodoroStudioView({
+                    t: this.t,
+                    today: todayISO(),
+                    rows: this.rows,
+                    settings: this.deps.getSettings(),
+                    state: this.deps.getPomodoroState(),
+                    selectedTaskId: this.pomodoroSelectedTaskId,
+                    selectedSubtaskId: this.pomodoroSelectedSubtaskId,
+                }),
                 instant: hadModal,
+                onSelectTask: (value: string) => {
+                    const [taskId, subtaskId] = value.split("::");
+                    this.pomodoroSelectedTaskId = taskId || undefined;
+                    this.pomodoroSelectedSubtaskId = subtaskId || undefined;
+                    this.renderFocusModal();
+                },
             },
         });
     }
@@ -1540,14 +1553,6 @@ export class DashboardView {
             case "feishu-clear":
                 void this.clearFeishuManually(target);
                 return;
-            case "pomo-task-select": {
-                const value = target.dataset.pickValue ?? "";
-                const [taskId, subtaskId] = value.split("::");
-                this.pomodoroSelectedTaskId = taskId || undefined;
-                this.pomodoroSelectedSubtaskId = subtaskId || undefined;
-                this.renderFocusModal();
-                return;
-            }
             case "pomo-start": {
                 const pickedId = this.pomodoroSelectedTaskId ?? "";
                 const pickedSubtaskId = this.pomodoroSelectedSubtaskId ?? "";
@@ -1876,14 +1881,6 @@ export class DashboardView {
             void this.deps.updateSettings({reminderLeadDays: days}).catch((error) => {
                 showMessage((error as {msg?: string})?.msg || this.t("saveFailed", "保存失败"), 4000, "error");
             });
-            return;
-        }
-        if (role === "pomo-task-select") {
-            const value = (target as HTMLSelectElement).value;
-            const [taskId, subtaskId] = value.split("::");
-            this.pomodoroSelectedTaskId = taskId || undefined;
-            this.pomodoroSelectedSubtaskId = subtaskId || undefined;
-            this.renderFocusModal();
             return;
         }
         const miscField = target.dataset?.miscField;
@@ -4631,10 +4628,7 @@ export class DashboardView {
     /** 番茄钟控制器通知：tickOnly 只刷新专注弹窗里的时钟/圆环，不重建 DOM；结构变化只重建专注弹窗。 */
     notifyPomodoro(tickOnly: boolean, state?: PomodoroState, now?: number): void {
         if (tickOnly && state) {
-            const modal = this.container.querySelector<HTMLElement>(".thb-focus-modal");
-            if (modal) {
-                updatePomodoroClock(modal, state, now);
-            }
+            this.focusModalInstance?.tick?.(state, now ?? Date.now());
             return;
         }
         // 结构变化（开始/暂停/阶段切换/结束）：刷新今日摘要，并重建专注弹窗本身

@@ -6185,7 +6185,7 @@ button.thb-plan-habit:hover {
 }
 
 .thb-pomo-target__pick .thb-pick__btn:hover,
-.thb-pomo-target__pick[open] .thb-pick__btn {
+.thb-pomo-target__pick.is-open .thb-pick__btn {
     border-color: rgba(255, 255, 255, 0.36);
     background: rgba(255, 255, 255, 0.13);
     color: #ffffff;
