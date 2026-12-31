@@ -95,7 +95,6 @@ import {
 } from "../core/weekPlan";
 import {
     buildInsights,
-    buildQuickAdd,
     buildToday,
     defaultAIState,
     defaultIcsUiState,
@@ -104,7 +103,6 @@ import {
     encodeRepeatValue,
     repeatSelectLabel,
     reportToMarkdown,
-    setPickerValue,
     buildPomodoroStudio,
     updatePomodoroClock,
     type AIState,
@@ -133,6 +131,7 @@ import ViewBar from "./svelte/ViewBar.svelte";
 import AiView from "./svelte/AiView.svelte";
 import FocusModal from "./svelte/FocusModal.svelte";
 import SettingsModal from "./svelte/SettingsModal.svelte";
+import QuickAdd from "./svelte/QuickAdd.svelte";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
@@ -365,6 +364,7 @@ export class DashboardView {
     private settingsExtraInstances: Record<string, any>[] = [];
     private focusModalInstance: Record<string, any> | null = null;
     private settingsModalInstance: Record<string, any> | null = null;
+    private quickAddInstance: {applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void} | null = null;
     private headerInstance: Record<string, any> | null = null;
     private footerInstance: Record<string, any> | null = null;
     private footerAnchor: Comment | null = null;
@@ -2105,6 +2105,10 @@ export class DashboardView {
             void unmount(this.settingsModalInstance);
             this.settingsModalInstance = null;
         }
+        if (this.quickAddInstance) {
+            void unmount(this.quickAddInstance as any);
+            this.quickAddInstance = null;
+        }
         this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
     }
@@ -3673,9 +3677,6 @@ export class DashboardView {
             return;
         }
         const titleInput = modal.querySelector<HTMLInputElement>('[data-qa-field="title"]');
-        const dueInput = modal.querySelector<HTMLInputElement>('[data-qa-field="due"]');
-        const remindInput = modal.querySelector<HTMLInputElement>('[data-qa-field="remindTime"]');
-        const repeatPicker = modal.querySelector<HTMLElement>('[data-picker="repeat"]');
         const status = modal.querySelector<HTMLElement>("[data-qa-detect-status]");
         const raw = (titleInput?.value ?? "").trim();
         if (!raw) {
@@ -3696,19 +3697,7 @@ export class DashboardView {
             showMessage(t("smartDateNotFound", "未识别到日期或时间"), 2500, "error");
             return;
         }
-        if (dueInput && result.date) {
-            dueInput.value = result.date;
-        }
-        if (remindInput && result.time) {
-            remindInput.value = result.time;
-        }
-        if (titleInput && result.cleanTitle) {
-            titleInput.value = result.cleanTitle;
-        }
-        if (repeatPicker && result.repeat) {
-            const repeatValue = encodeRepeatValue(result.repeat);
-            setPickerValue(repeatPicker, repeatValue, repeatSelectLabel(repeatValue, t));
-        }
+        this.quickAddInstance?.applyDetected?.(result);
         const parts: string[] = [];
         if (result.date) {
             parts.push(`📅 ${result.date}`);
@@ -3834,13 +3823,30 @@ export class DashboardView {
     }
 
     private renderQuickAddModal(): void {
+        if (this.quickAddInstance) {
+            void unmount(this.quickAddInstance as any);
+            this.quickAddInstance = null;
+        }
         this.container.querySelectorAll(".thb-quickadd").forEach((node) => node.remove());
         if (!this.quickAddOpen) {
             return;
         }
-        const modal = buildQuickAdd(this.extHost());
-        modal.classList.add("thb-quickadd");
-        this.container.append(modal);
+        const editRow = this.quickEditRowId ? this.rows.find((row) => row.id === this.quickEditRowId) : undefined;
+        const projects = this.deps.getSettings().projects ?? [];
+        this.quickAddInstance = mount(QuickAdd, {
+            target: this.container,
+            props: {
+                t: this.t,
+                kind: this.quickAddKind,
+                today: todayISO(),
+                prefillDate: this.quickPrefillDate,
+                editRow: editRow?.data,
+                projects: projects.map((project) => ({id: project.id, title: project.title, status: project.status})),
+                onKindChange: (kind: "task" | "habit") => {
+                    this.quickAddKind = kind;
+                },
+            },
+        }) as {applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void};
         const titleInput = this.container.querySelector<HTMLInputElement>('[data-qa-field="title"]');
         window.setTimeout(() => titleInput?.focus(), 0);
     }
@@ -3850,6 +3856,10 @@ export class DashboardView {
         this.quickPrefillDate = undefined;
         this.quickEditRowId = undefined;
         this.quickSubmitting = false;
+        if (this.quickAddInstance) {
+            void unmount(this.quickAddInstance as any);
+            this.quickAddInstance = null;
+        }
         this.container.querySelectorAll(".thb-quickadd").forEach((node) => node.remove());
     }
 
