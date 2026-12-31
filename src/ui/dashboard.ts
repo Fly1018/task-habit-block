@@ -94,7 +94,6 @@ import {
     type DueFilter,
 } from "../core/weekPlan";
 import {
-    buildAI,
     buildFocusModal,
     buildInsights,
     buildPomodoroSettings,
@@ -132,6 +131,8 @@ import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import ViewBar from "./svelte/ViewBar.svelte";
+import AiView from "./svelte/AiView.svelte";
+import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
 import ProjectGroupHead from "./svelte/ProjectGroupHead.svelte";
@@ -2921,7 +2922,16 @@ export class DashboardView {
         } else if (this.tab === "insights") {
             this.listEl.append(buildInsights(this.extHost()));
         } else if (this.tab === "ai") {
-            this.listEl.append(buildAI(this.extHost()));
+            const instance = mount(AiView, {
+                target: this.listEl,
+                props: {
+                    view: buildAiViewModel(this.extHost()),
+                    onPeriodChange: (days: number) => {
+                        this.aiState.reviewPeriodDays = days === 30 || days === 90 ? days : 7;
+                    },
+                },
+            });
+            this.rowInstances.push(instance);
         } else {
             if (this.tab === "task") {
                 const emptyText = tasks.length === 0 && habits.length === 0
