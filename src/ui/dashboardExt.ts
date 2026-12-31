@@ -76,8 +76,6 @@ export interface ExtHost {
     quickAddKind: "task" | "habit";
     quickPrefillDate?: string;
     quickEditRow?: DashboardRow;
-    checkButton(row: DashboardRow, title: string, disabled?: boolean): HTMLButtonElement;
-    sourceButton(row: DashboardRow): HTMLElement;
 }
 
 /* ------------------------------------------------------------------ */
@@ -194,18 +192,6 @@ export const repeatSelectLabel = (value: string, t: TFunc): string => {
             : t("repeatMonthly", "每月");
     }
     return value;
-};
-
-export const setRepeatSelectValue = (select: HTMLSelectElement, rule: ThRepeat | null | undefined, t: TFunc): void => {
-    const value = rule ? encodeRepeatValue(rule) : "";
-    const existing = [...select.options].find((option) => option.value === value);
-    if (!existing) {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = repeatSelectLabel(value, t);
-        select.append(option);
-    }
-    select.value = value;
 };
 
 /** 插件内统一的下拉选择控件（替代原生 select，避免思源 base-select 的蓝色描边和原生弹层）。 */

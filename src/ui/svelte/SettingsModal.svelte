@@ -1,6 +1,7 @@
 <script lang="ts">
 import type {TFunc} from "../labels";
 import type {DesktopPermission} from "../../core/reminder";
+import type {DocOption} from "../../core/settings";
 import type {PomodoroSettings as PomodoroSettingsData} from "../../core/pomodoro";
 import ReminderSettings from "./ReminderSettings.svelte";
 import PomodoroSettings from "./PomodoroSettings.svelte";
@@ -13,7 +14,15 @@ interface SettingsPage {
     reminder: {reminderEnabled: boolean; reminderTime: string; reminderLeadDays: number};
     permission: DesktopPermission | "unsupported";
     pomodoro: PomodoroSettingsData;
-    misc: {noDoc: boolean; mode: string; docSearch: string; loadingDocs: boolean};
+    misc: {
+        noDoc: boolean;
+        mode: string;
+        docSearch: string;
+        loadingDocs: boolean;
+        docs: DocOption[];
+        docsLoaded: boolean;
+        selectedDocId: string;
+    };
     feishu: FeishuFormValues;
     status: FeishuStatusValues;
     onLeadChange: (days: number) => void;
@@ -68,7 +77,16 @@ const pages = $derived<[string, string][]>([
                     <PomodoroSettings pomo={pomodoro} t={t} />
                 </section>
                 <section class="thb-settings-section" data-settings-section="misc">
-                    <MiscSettings noDoc={misc.noDoc} mode={misc.mode} docSearch={misc.docSearch} loadingDocs={misc.loadingDocs} t={t} />
+                    <MiscSettings
+                        noDoc={misc.noDoc}
+                        mode={misc.mode}
+                        docSearch={misc.docSearch}
+                        loadingDocs={misc.loadingDocs}
+                        docs={misc.docs}
+                        docsLoaded={misc.docsLoaded}
+                        selectedDocId={misc.selectedDocId}
+                        t={t}
+                    />
                 </section>
             </div>
             <div class="thb-settings__tail-spacer" aria-hidden="true"></div>

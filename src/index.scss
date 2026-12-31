@@ -17142,3 +17142,14 @@ html[data-theme-mode="dark"] body:has(.thb-dash.is-project-detail) ~ #neo-textur
 .thb-card__tools > .thb-cselect > .thb-quick-select {
     height: 24px;
 }
+
+/* v0.46: Svelte 剪贴板降级输入框（仅离屏，无可见界面） */
+.thb-clipboard-fallback {
+    position: fixed;
+    top: 0;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}

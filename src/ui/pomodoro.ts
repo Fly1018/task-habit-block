@@ -1,14 +1,13 @@
 import {showMessage} from "siyuan";
+import {mount, unmount} from "svelte";
+import PomodoroDock from "./svelte/PomodoroDock.svelte";
 import {
     applyPomodoroSettings,
     completePomodoroPhase,
-    formatPomodoroClock,
     normalizePomodoroState,
     pausePomodoro,
     phaseIsBreak,
     pomodoroPhaseMs,
-    pomodoroProgress,
-    pomodoroRemaining,
     resumePomodoro,
     skipPomodoro,
     startFocus,
@@ -43,8 +42,7 @@ export interface PomodoroControllerDeps {
 export class PomodoroController {
     private readonly deps: PomodoroControllerDeps;
     private state: PomodoroState;
-    private readonly dock: HTMLElement;
-    private dockSignature = "";
+    private readonly dockInstance: {update: (state: PomodoroState, now: number) => void};
     private tickTimer: number | null = null;
     private destroyed = false;
     private readonly onVisibility = (): void => {
@@ -56,11 +54,15 @@ export class PomodoroController {
     constructor(deps: PomodoroControllerDeps) {
         this.deps = deps;
         this.state = normalizePomodoroState(this.readStored(), deps.getSettings());
-        this.dock = document.createElement("div");
-        this.dock.className = "thb-pomo-dock";
-        this.dock.hidden = true;
-        this.dock.addEventListener("click", (event) => this.onDockClick(event));
-        document.body.append(this.dock);
+        this.dockInstance = mount(PomodoroDock, {
+            target: document.body,
+            props: {
+                t: deps.t,
+                onOpen: () => this.deps.onOpenDashboard(),
+                onToggle: () => this.toggle(),
+                onStop: () => this.stop(),
+            },
+        }) as {update: (state: PomodoroState, now: number) => void};
         document.addEventListener("visibilitychange", this.onVisibility);
     }
 
@@ -80,7 +82,7 @@ export class PomodoroController {
             this.tickTimer = null;
         }
         document.removeEventListener("visibilitychange", this.onVisibility);
-        this.dock.remove();
+        void unmount(this.dockInstance);
     }
 
     getState(): PomodoroState {
@@ -202,7 +204,7 @@ export class PomodoroController {
                 return;
             }
         }
-        this.updateDockClock(now);
+        this.dockInstance.update(this.state, now);
         this.deps.onTick(this.state, now);
     }
 
@@ -286,90 +288,8 @@ export class PomodoroController {
         }
     }
 
-    private onDockClick(event: MouseEvent): void {
-        const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-pomo-act]");
-        if (!target) {
-            return;
-        }
-        const act = target.dataset.pomoAct;
-        if (act === "toggle") {
-            this.toggle();
-        } else if (act === "skip") {
-            this.skip();
-        } else if (act === "stop") {
-            this.stop();
-        } else if (act === "collapse") {
-            this.setCollapsed(true);
-        } else if (act === "expand") {
-            this.setCollapsed(false);
-        } else if (act === "open") {
-            this.deps.onOpenDashboard();
-        }
-    }
-
-private renderDock(): void {
-        const state = this.state;
-        if (state.phase === "idle") {
-            this.dock.hidden = true;
-            this.dock.replaceChildren();
-            this.dockSignature = "";
-            return;
-        }
-        const t = this.deps.t;
-        const signature = [state.phase, state.running ? "run" : "pause", state.taskId ?? "", state.taskTitle ?? "", state.subtaskId ?? "", state.subtaskTitle ?? ""].join("|");
-        this.dock.hidden = false;
-        // v0.26：右下角迷你计时胶囊（剩余时间 + 暂停/结束），点击时间区域重新展开专注弹窗
-        this.dock.className = `thb-pomo-dock thb-pomo-capsule thb-pomo-dock--${state.phase}${state.running ? " is-running" : " is-paused"}`;
-        if (signature !== this.dockSignature) {
-            this.dockSignature = signature;
-            this.dock.replaceChildren();
-            const open = document.createElement("button");
-            open.type = "button";
-            open.className = "thb-pomo-capsule__open";
-            open.dataset.pomoAct = "open";
-            open.title = t("pomoOpenPanel", "打开专注弹窗");
-            const dot = document.createElement("span");
-            dot.className = "thb-pomo-capsule__dot";
-            const clock = document.createElement("span");
-            clock.className = "thb-pomo-capsule__clock";
-            clock.dataset.pomoClock = "1";
-            clock.textContent = formatPomodoroClock(pomodoroRemaining(state, Date.now()));
-            const targetText = state.subtaskTitle
-                ? `${state.taskTitle ? `${state.taskTitle} › ` : ""}${state.subtaskTitle}`
-                : (state.taskTitle || t("pomoFreeFocus", "自由专注"));
-            const label = document.createElement("span");
-            label.className = "thb-pomo-capsule__task";
-            label.textContent = `${phaseIsBreak(state.phase) ? "☕ " : "🍅 "}${targetText}`;
-            open.append(dot, clock, label);
-            const toggle = document.createElement("button");
-            toggle.type = "button";
-            toggle.className = "thb-pomo-capsule__btn";
-            toggle.dataset.pomoAct = "toggle";
-            toggle.title = state.running ? t("pomoPause", "暂停") : t("pomoResume", "继续");
-            toggle.textContent = state.running ? "⏸" : "▶";
-            const stop = document.createElement("button");
-            stop.type = "button";
-            stop.className = "thb-pomo-capsule__btn thb-pomo-capsule__btn--stop";
-            stop.dataset.pomoAct = "stop";
-            stop.title = t("pomoStop", "结束");
-            stop.textContent = "⏹";
-            this.dock.append(open, toggle, stop);
-        }
-        this.updateDockClock(Date.now());
-    }
-
-    private updateDockClock(now: number): void {
-        if (this.state.phase === "idle") {
-            return;
-        }
-        const clock = this.dock.querySelector<HTMLElement>("[data-pomo-clock]");
-        if (clock) {
-            clock.textContent = formatPomodoroClock(pomodoroRemaining(this.state, now));
-        }
-        const bar = this.dock.querySelector<HTMLElement>("[data-pomo-bar]");
-        if (bar) {
-            bar.style.width = `${Math.round(pomodoroProgress(this.state, now) * 100)}%`;
-        }
+    private renderDock(): void {
+        this.dockInstance.update(this.state, Date.now());
     }
 }
 

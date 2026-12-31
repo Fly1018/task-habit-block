@@ -1,6 +1,6 @@
 import {fmt, minutesText, type TFunc} from "../labels";
 import type {TriageSuggestion} from "../../core/insights";
-import {renderMarkdown} from "../markdown";
+import {renderMarkdownHtml} from "../markdown";
 import type {ExtHost} from "../dashboardExt";
 
 export interface AiPeriodOptionView {
@@ -141,7 +141,7 @@ export function buildAiViewModel(host: ExtHost): AiViewModel {
         reviewSourceLabel,
         reviewSourceAi,
         copyLabel: `📋 ${t("copy", "复制")}`,
-        reviewHtml: state.review ? renderMarkdown(state.review).outerHTML : "",
+        reviewHtml: state.review ? renderMarkdownHtml(state.review) : "",
         showEmpty: !state.busyKind && state.suggestions.length === 0 && !state.review && !state.error,
         emptyText: t("aiEmptyHint", "点击「整理任务」生成可一键应用的调整建议，或点击「生成复盘」输出一份阶段复盘。"),
     };

@@ -1,4 +1,5 @@
 import {fetchSyncPost, getFrontend, openTab, Plugin, showMessage} from "siyuan";
+import {flushSync, mount, unmount} from "svelte";
 import "./index.scss";
 import {recordFocusSession, setTaskStatus, taskStatus} from "./core/actions";
 import {
@@ -81,6 +82,7 @@ import {
 } from "./core/settings";
 import {renderCard} from "./ui/card";
 import {DashboardView, type DashboardDeps, type DashboardRow} from "./ui/dashboard";
+import MobileShell from "./ui/svelte/MobileShell.svelte";
 import {INBOX_SYMBOL, TOPBAR_SYMBOL} from "./ui/icons";
 import {fmt} from "./ui/labels";
 import {PomodoroController} from "./ui/pomodoro";
@@ -167,6 +169,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
     private pendingDashboardProjectId: string | undefined;
     /** 手机端（SiYuan Android / 手机浏览器）没有自定义页签 openTab，改用全屏覆盖层承载面板。 */
     private mobileShell: HTMLElement | null = null;
+    private mobileShellInstance: Record<string, any> | null = null;
     /** 最近一次在思源文档编辑区选中的文字（用于收件箱的“从选区填入”）。 */
     private selectionText = "";
     private refreshTimer: number | null = null;
@@ -591,7 +594,10 @@ export default class TaskHabitBlockPlugin extends Plugin {
         this.embeddedViews.clear();
         this.dashboard?.destroy();
         this.dashboard = null;
-        this.mobileShell?.remove();
+        if (this.mobileShellInstance) {
+            void unmount(this.mobileShellInstance);
+            this.mobileShellInstance = null;
+        }
         this.mobileShell = null;
         document.body.classList.remove("thb-mobile-open");
     }
@@ -737,39 +743,20 @@ export default class TaskHabitBlockPlugin extends Plugin {
         const rememberState = this.readMobileOpenState();
         const initialTab = targetTab ?? (projectId ? undefined : rememberState?.tab);
         const initialProjectId = projectId ?? (initialTab === "project" ? rememberState?.projectId : undefined);
-        const shell = document.createElement("div");
-        shell.className = "thb-mobile-shell";
-        shell.dataset.role = "mobile-dashboard";
-        const bar = document.createElement("div");
-        bar.className = "thb-mobile-bar";
-        const close = document.createElement("button");
-        close.type = "button";
-        close.className = "thb-mobile-back";
-        close.dataset.action = "mobile-close";
-        close.setAttribute("aria-label", this.t("closeDashboard", "关闭任务与习惯"));
-        close.textContent = "‹";
-        const title = document.createElement("div");
-        title.className = "thb-mobile-title";
-        title.textContent = `📋 ${this.t("dashboardTitle", "任务与习惯")}`;
-        const spacer = document.createElement("div");
-        spacer.className = "thb-mobile-bar__spacer";
-        bar.append(close, title, spacer);
-        const body = document.createElement("div");
-        body.className = "thb-mobile-body";
-        const host = document.createElement("div");
-        host.className = "thb-dash-host thb-mobile-host";
-        body.append(host);
-        shell.append(bar, body);
-        document.body.append(shell);
-        document.body.classList.add("thb-mobile-open");
-        close.addEventListener("click", () => this.closeMobileDashboard());
-        shell.addEventListener("click", (event) => {
-            const target = event.target as HTMLElement | null;
-            if (target?.closest(".thb-dash__tab, .thb-dash__subtab, .thb-dash__project")) {
-                window.setTimeout(() => this.saveMobileOpenFromDom(), 60);
-            }
+        const shellInstance = mount(MobileShell, {
+            target: document.body,
+            props: {
+                title: this.t("dashboardTitle", "任务与习惯"),
+                closeLabel: this.t("closeDashboard", "关闭任务与习惯"),
+                onClose: () => this.closeMobileDashboard(),
+                onNavClick: () => window.setTimeout(() => this.saveMobileOpenFromDom(), 60),
+            },
         });
+        flushSync();
+        const {root: shell, host} = shellInstance.getRefs();
+        document.body.classList.add("thb-mobile-open");
         this.mobileShell = shell;
+        this.mobileShellInstance = shellInstance;
         const dash = new DashboardView(host, this.dashboardDeps());
         this.dashboard = dash;
         if (initialTab) {
@@ -846,13 +833,16 @@ export default class TaskHabitBlockPlugin extends Plugin {
     }
 
     private closeMobileDashboard(): void {
-        const shell = this.mobileShell;
+        const instance = this.mobileShellInstance;
+        this.mobileShellInstance = null;
         this.mobileShell = null;
         this.writeMobileOpenState({open: false});
         document.body.classList.remove("thb-mobile-open");
         this.dashboard?.destroy();
         this.dashboard = null;
-        shell?.remove();
+        if (instance) {
+            void unmount(instance);
+        }
     }
 
     private openDashboard(targetTab?: "inbox" | "project", projectId?: string, focus = false): void {

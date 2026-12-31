@@ -1,5 +1,5 @@
 import {showMessage} from "siyuan";
-import {mount, unmount} from "svelte";
+import {flushSync, mount, unmount} from "svelte";
 import {
     applyPatch,
     bumpHabitValue,
@@ -106,14 +106,13 @@ import {
     type IcsUiState,
     type OpenApiUiState,
 } from "./dashboardExt";
-import BulkBar from "./svelte/BulkBar.svelte";
 import CalendarView from "./svelte/CalendarView.svelte";
-import DashboardFilters from "./svelte/DashboardFilters.svelte";
-import DashboardHeader from "./svelte/DashboardHeader.svelte";
-import DashboardSubTabs from "./svelte/DashboardSubTabs.svelte";
-import DashboardSummary from "./svelte/DashboardSummary.svelte";
-import DashboardTabs from "./svelte/DashboardTabs.svelte";
-import FooterHint from "./svelte/FooterHint.svelte";
+import ClipboardFallback from "./svelte/ClipboardFallback.svelte";
+import DashboardShell from "./svelte/DashboardShell.svelte";
+import EmbedShell from "./svelte/EmbedShell.svelte";
+import ProjectGroupSection from "./svelte/ProjectGroupSection.svelte";
+import ProjectsHost from "./svelte/ProjectsHost.svelte";
+import StatusNotice from "./svelte/StatusNotice.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
 import InboxView from "./svelte/InboxView.svelte";
 import KanbanView from "./svelte/KanbanView.svelte";
@@ -122,7 +121,6 @@ import ProjectDetail from "./svelte/ProjectDetail.svelte";
 import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
-import ViewBar from "./svelte/ViewBar.svelte";
 import AiView from "./svelte/AiView.svelte";
 import FocusModal from "./svelte/FocusModal.svelte";
 import SettingsModal from "./svelte/SettingsModal.svelte";
@@ -136,7 +134,6 @@ import {buildTodayViewModel} from "./svelte/todayModels";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
-import ProjectGroupHead from "./svelte/ProjectGroupHead.svelte";
 import PostponeCustom from "./svelte/PostponeCustom.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
@@ -144,7 +141,7 @@ import {createReactiveProps} from "./svelte/reactiveProps.svelte";
 import {buildInboxViewModel} from "./svelte/inboxModels";
 import {buildViewBarView, TASK_VIEW_ICONS, type ViewBarView} from "./svelte/viewBarModels";
 import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
-import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildProjectGroupView, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
+import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {ConfirmDeleteView, PostponeCustomView} from "./svelte/modalModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
@@ -270,16 +267,6 @@ interface WeekDayBucket {
     habitTotal: number;
 }
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] => {
-    const node = document.createElement(tag);
-    if (className) {
-        node.className = className;
-    }
-    if (text) {
-        node.textContent = text;
-    }
-    return node;
-};
 
 export class DashboardView {
     private readonly container: HTMLElement;
@@ -310,6 +297,15 @@ export class DashboardView {
     private miscLoadingDocs = false;
     private miscDocSearch = "";
     private miscSelectedDocId = "";
+    private miscProps: {
+        noDoc: boolean;
+        mode: string;
+        docSearch: string;
+        loadingDocs: boolean;
+        docs: DocOption[];
+        docsLoaded: boolean;
+        selectedDocId: string;
+    } | null = null;
     private quickPrefillDate: string | undefined;
     private quickEditRowId: string | undefined;
     private quickSubmitting = false;
@@ -366,26 +362,19 @@ export class DashboardView {
     private focusModalInstance: Record<string, any> | null = null;
     private settingsModalInstance: Record<string, any> | null = null;
     private quickAddInstance: {applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void} | null = null;
-    private headerInstance: Record<string, any> | null = null;
-    private footerInstance: Record<string, any> | null = null;
-    private footerAnchor: Comment | null = null;
+    private shellInstance: Record<string, any> | null = null;
+    private embedShellInstance: Record<string, any> | null = null;
     private summaryEl: HTMLElement | null = null;
     private summaryProps: SummaryProps | null = null;
-    private summaryInstance: Record<string, any> | null = null;
     private tabsEl: HTMLElement | null = null;
     private tabsProps: TabsProps | null = null;
-    private tabsInstance: Record<string, any> | null = null;
     private subTabsEl: HTMLElement | null = null;
     private subTabsProps: SubTabsProps | null = null;
-    private subTabsInstance: Record<string, any> | null = null;
     private filtersProps: FiltersProps | null = null;
-    private filtersInstance: Record<string, any> | null = null;
     private bulkProps: BulkProps | null = null;
-    private bulkInstance: Record<string, any> | null = null;
     private rowInstances: Record<string, any>[] = [];
     private viewBarEl: HTMLElement | null = null;
     private viewBarProps: {view: ViewBarView} | null = null;
-    private viewBarInstance: Record<string, any> | null = null;
     private taskView: TaskViewMode = "list";
     /** 视图管理面板是否展开（总览面板与嵌入块各自记忆展开状态）。 */
     private viewManageOpen = false;
@@ -483,43 +472,9 @@ export class DashboardView {
         this.container.replaceChildren();
         this.container.classList.add("thb-dash");
 
-        this.headerInstance = mount(DashboardHeader, {
-            target: this.container,
-            props: {
-                title: t("dashboardTitle", "任务与习惯"),
-                t,
-                onRefresh: () => {
-                    void this.refresh(true);
-                },
-            },
-        });
-
-        this.summaryEl = el("section", "thb-dash__summary");
-        this.container.append(this.summaryEl);
         this.summaryProps = createReactiveProps<SummaryProps>({cards: []});
-        this.summaryInstance = mount(DashboardSummary, {
-            target: this.summaryEl,
-            props: this.summaryProps,
-        });
-
-        this.tabsEl = el("nav", "thb-dash__tabs");
-        this.container.append(this.tabsEl);
         this.tabsProps = createReactiveProps<TabsProps>({tabs: []});
-        this.tabsInstance = mount(DashboardTabs, {
-            target: this.tabsEl,
-            props: this.tabsProps,
-        });
-
-        this.subTabsEl = el("nav", "thb-dash__subtabs");
-        this.subTabsEl.hidden = true;
         this.subTabsProps = createReactiveProps<SubTabsProps>({tabs: []});
-        this.subTabsInstance = mount(DashboardSubTabs, {
-            target: this.subTabsEl,
-            props: this.subTabsProps,
-        });
-
-        this.viewBarEl = el("div", "thb-viewbar");
-        this.viewBarEl.hidden = true;
         this.viewBarProps = createReactiveProps<{view: ViewBarView}>({view: buildViewBarView({
             enabled: ["list"],
             taskView: "list",
@@ -531,14 +486,8 @@ export class DashboardView {
             viewSettingsOpen: false,
             t,
         })});
-        this.viewBarInstance = mount(ViewBar, {target: this.viewBarEl, props: this.viewBarProps});
 
-        // 第一层工具条：任务分类 + 视图切换 + 分组 / 排序 / 密度，合并为同一行
-        const taskbar = el("div", "thb-taskbar");
-        taskbar.append(this.subTabsEl, this.viewBarEl);
-        this.container.append(taskbar);
-
-        this.filtersProps = createReactiveProps<FiltersProps>({
+        const filtersProps = this.filtersProps = createReactiveProps<FiltersProps>({
             visible: false,
             showTaskFilters: true,
             status: this.filters.status,
@@ -599,12 +548,7 @@ export class DashboardView {
                 },
             },
         });
-        this.filtersInstance = mount(DashboardFilters, {
-            target: this.container,
-            props: this.filtersProps,
-        });
-
-        this.bulkProps = createReactiveProps<BulkProps>({
+        const bulkProps = this.bulkProps = createReactiveProps<BulkProps>({
             visible: false,
             selectedCount: 0,
             allSelected: false,
@@ -613,27 +557,45 @@ export class DashboardView {
             menu: null,
             t,
         });
-        this.bulkInstance = mount(BulkBar, {
-            target: this.container,
-            props: this.bulkProps,
-        });
-
-        this.listEl = el("div", "thb-dash__list");
-        this.container.append(this.listEl);
-        this.listEl.addEventListener("dragstart", (event) => this.onTaskDragStart(event), {signal: this.controller.signal});
-        this.listEl.addEventListener("dragover", (event) => this.onTaskDragOver(event), {signal: this.controller.signal});
-        this.listEl.addEventListener("dragleave", (event) => this.onTaskDragLeave(event), {signal: this.controller.signal});
-        this.listEl.addEventListener("drop", (event) => this.onTaskDrop(event), {signal: this.controller.signal});
-        this.listEl.addEventListener("dragend", () => this.clearTaskDrag(), {signal: this.controller.signal});
 
         const hintText = t("newHint", "在文档里输入 /任务 或 /习惯 插入新块，或用右上角「快速新增」直接写入文档，回到面板即可看到汇总。");
-        this.footerAnchor = document.createComment("thb-dashboard-footer");
-        this.container.append(this.footerAnchor);
-        this.footerInstance = mount(FooterHint, {
+        const shellInstance = mount(DashboardShell, {
             target: this.container,
-            anchor: this.footerAnchor,
-            props: {text: hintText},
+            props: {
+                title: t("dashboardTitle", "任务与习惯"),
+                hintText,
+                t,
+                onRefresh: () => {
+                    void this.refresh(true);
+                },
+                summaryProps: this.summaryProps,
+                tabsProps: this.tabsProps,
+                subTabsProps: this.subTabsProps,
+                viewBarProps: this.viewBarProps,
+                filtersProps,
+                bulkProps,
+            },
         });
+        this.shellInstance = shellInstance;
+        flushSync();
+        const refs = shellInstance.getRefs() as {
+            summaryEl: HTMLElement;
+            tabsEl: HTMLElement;
+            subTabsEl: HTMLElement;
+            viewBarEl: HTMLElement;
+            listEl: HTMLDivElement;
+        };
+        const listEl = refs.listEl;
+        this.summaryEl = refs.summaryEl;
+        this.tabsEl = refs.tabsEl;
+        this.subTabsEl = refs.subTabsEl;
+        this.viewBarEl = refs.viewBarEl;
+        this.listEl = listEl;
+        listEl.addEventListener("dragstart", (event) => this.onTaskDragStart(event), {signal: this.controller.signal});
+        listEl.addEventListener("dragover", (event) => this.onTaskDragOver(event), {signal: this.controller.signal});
+        listEl.addEventListener("dragleave", (event) => this.onTaskDragLeave(event), {signal: this.controller.signal});
+        listEl.addEventListener("drop", (event) => this.onTaskDrop(event), {signal: this.controller.signal});
+        listEl.addEventListener("dragend", () => this.clearTaskDrag(), {signal: this.controller.signal});
 
         const {signal} = this.controller;
         this.container.addEventListener("click", (event) => this.onClick(event), {signal});
@@ -647,7 +609,7 @@ export class DashboardView {
                 this.render();
             }
         }, {signal});
-        this.tabsEl.addEventListener("click", (event) => {
+        refs.tabsEl.addEventListener("click", (event) => {
             const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-group]");
             if (!target) {
                 return;
@@ -661,7 +623,7 @@ export class DashboardView {
                 this.activateTab(this.lastTabByGroup[group] ?? def.defaultTab);
             }
         }, {signal});
-        this.subTabsEl.addEventListener("click", (event) => {
+        refs.subTabsEl.addEventListener("click", (event) => {
             const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-tab]");
             if (!target) {
                 return;
@@ -680,7 +642,7 @@ export class DashboardView {
                 this.inboxDraft = target.value;
             } else if (target instanceof HTMLInputElement && target.dataset.miscDocSearch === "1") {
                 this.miscDocSearch = target.value;
-                this.updateMiscDocResults();
+                this.syncMiscProps();
             }
         }, {signal});
         this.container.addEventListener("keydown", (event) => {
@@ -836,6 +798,7 @@ export class DashboardView {
             void unmount(this.settingsModalInstance);
             this.settingsModalInstance = null;
         }
+        this.miscProps = null;
         this.container.querySelectorAll(".thb-settings-modal").forEach((node) => node.remove());
         if (!this.settingsOpen || this.embed) {
             this.settingsJumpTarget = null;
@@ -852,6 +815,15 @@ export class DashboardView {
             taskCount: 0,
             eventCount: 0,
         };
+        const miscProps = this.miscProps = createReactiveProps({
+            noDoc: settings.quickAddWriteToDocument !== true,
+            mode: settings.quickAddDocMode,
+            docSearch: this.miscDocSearch,
+            loadingDocs: this.miscLoadingDocs,
+            docs: this.miscDocs,
+            docsLoaded: this.miscDocsLoaded,
+            selectedDocId: this.miscSelectedDocId,
+        });
         this.settingsModalInstance = mount(SettingsModal, {
             target: this.container,
             props: {
@@ -864,12 +836,7 @@ export class DashboardView {
                 },
                 permission: this.deps.getDesktopPermission?.() ?? "unsupported",
                 pomodoro: normalizePomodoroSettings(settings.pomodoro),
-                misc: {
-                    noDoc: settings.quickAddWriteToDocument !== true,
-                    mode: settings.quickAddDocMode,
-                    docSearch: this.miscDocSearch,
-                    loadingDocs: this.miscLoadingDocs,
-                },
+                misc: miscProps,
                 feishu: {
                     enabled: feishu.enabled,
                     appId: feishu.appId,
@@ -910,7 +877,7 @@ export class DashboardView {
             this.settingsJumpHoldPage = null;
             this.syncSettingsJumpActive(body);
         });
-        this.updateMiscDocResults();
+        this.syncMiscProps();
         this.sizeSettingsTailSpacer(body, sections, tailSpacer);
 
         const jump = this.settingsJumpTarget;
@@ -1033,16 +1000,17 @@ export class DashboardView {
             },
         });
 
-        this.viewBarEl = el("div", "thb-viewbar thb-embed__viewbar");
-        this.container.append(this.viewBarEl);
-
-        this.listEl = el("div", "thb-dash__list thb-embed__body");
-        this.container.append(this.listEl);
-        this.listEl.addEventListener("dragstart", (event) => this.onTaskDragStart(event), {signal});
-        this.listEl.addEventListener("dragover", (event) => this.onTaskDragOver(event), {signal});
-        this.listEl.addEventListener("dragleave", (event) => this.onTaskDragLeave(event), {signal});
-        this.listEl.addEventListener("drop", (event) => this.onTaskDrop(event), {signal});
-        this.listEl.addEventListener("dragend", () => this.clearTaskDrag(), {signal});
+        const embedShellInstance = mount(EmbedShell, {target: this.container});
+        this.embedShellInstance = embedShellInstance;
+        flushSync();
+        const {viewBarEl, listEl} = embedShellInstance.getRefs() as {viewBarEl: HTMLElement; listEl: HTMLDivElement};
+        this.viewBarEl = viewBarEl;
+        this.listEl = listEl;
+        listEl.addEventListener("dragstart", (event) => this.onTaskDragStart(event), {signal});
+        listEl.addEventListener("dragover", (event) => this.onTaskDragOver(event), {signal});
+        listEl.addEventListener("dragleave", (event) => this.onTaskDragLeave(event), {signal});
+        listEl.addEventListener("drop", (event) => this.onTaskDrop(event), {signal});
+        listEl.addEventListener("dragend", () => this.clearTaskDrag(), {signal});
 
         this.container.addEventListener("click", (event) => this.onClick(event), {signal});
         this.container.addEventListener("change", (event) => this.onChange(event), {signal});
@@ -1410,7 +1378,7 @@ export class DashboardView {
                 const id = target.dataset.id ?? "";
                 if (id && this.miscDocs.some((doc) => doc.id === id)) {
                     this.miscSelectedDocId = id;
-                    this.updateMiscDocResults();
+                    this.syncMiscProps();
                     void this.saveMiscSettings({quickAddDocId: id});
                 }
                 return;
@@ -2029,29 +1997,21 @@ export class DashboardView {
 
     destroy(): void {
         this.controller.abort();
-        if (this.headerInstance) {
-            void unmount(this.headerInstance);
-            this.headerInstance = null;
-        }
-        if (this.footerInstance) {
-            void unmount(this.footerInstance);
-            this.footerInstance = null;
-        }
-        for (const instance of [this.summaryInstance, this.tabsInstance, this.subTabsInstance, this.filtersInstance, this.bulkInstance, this.viewBarInstance]) {
-            if (instance) {
-                void unmount(instance);
-            }
-        }
-        this.summaryInstance = null;
-        this.tabsInstance = null;
-        this.subTabsInstance = null;
-        this.filtersInstance = null;
-        this.bulkInstance = null;
-        this.viewBarInstance = null;
-        this.viewBarProps = null;
         this.clearRowInstances();
-        this.footerAnchor?.remove();
-        this.footerAnchor = null;
+        if (this.shellInstance) {
+            void unmount(this.shellInstance);
+            this.shellInstance = null;
+        }
+        if (this.embedShellInstance) {
+            void unmount(this.embedShellInstance);
+            this.embedShellInstance = null;
+        }
+        this.summaryEl = null;
+        this.tabsEl = null;
+        this.subTabsEl = null;
+        this.viewBarEl = null;
+        this.listEl = null;
+        this.viewBarProps = null;
         if (this.reconcileTimer !== null) {
             window.clearTimeout(this.reconcileTimer);
             this.reconcileTimer = null;
@@ -2074,6 +2034,7 @@ export class DashboardView {
             void unmount(this.settingsModalInstance);
             this.settingsModalInstance = null;
         }
+        this.miscProps = null;
         if (this.quickAddInstance) {
             void unmount(this.quickAddInstance as any);
             this.quickAddInstance = null;
@@ -2316,8 +2277,6 @@ export class DashboardView {
             quickAddKind: this.quickAddKind,
             quickPrefillDate: this.quickPrefillDate,
             quickEditRow: this.quickEditRowId ? this.rows.find((row) => row.id === this.quickEditRowId) : undefined,
-            checkButton: (row, title, disabled) => this.checkButton(row, title, disabled),
-            sourceButton: (row) => this.sourceButton(row),
         };
     }
 
@@ -2330,15 +2289,8 @@ export class DashboardView {
         return groupTaskRowsByProject(rows, settings.projects, settings.taskSorts);
     }
 
-    /** 项目分组标题：真实项目可点击回到父项目；未归入项目为不可点击的轻量标题。 */
-    private appendProjectGroupHead(parent: HTMLElement, group: TaskProjectGroup<DashboardRow>, compact = false): void {
-        const instance = mount(ProjectGroupHead, {
-            target: parent,
-            props: {
-                group: buildProjectGroupView(group as TaskProjectGroup<any>, this.t),
-                compact,
-            },
-        });
+    private appendStatusNotice(parent: HTMLElement, className: string, text: string): void {
+        const instance = mount(StatusNotice, {target: parent, props: {className, text}});
         this.rowInstances.push(instance);
     }
 
@@ -2375,22 +2327,18 @@ export class DashboardView {
         } else if (view === "timeline") {
             this.appendTimelineView(container, list, showCreate);
         } else if (groups) {
-            const fragment = document.createDocumentFragment();
             for (const group of groups) {
-                const section = el(
-                    "section",
-                    `thb-pgroup${group.project ? ` is-color-${group.project.color}` : " is-ungrouped"}`,
-                );
-                section.dataset.groupKey = group.key;
-                const body = el("div", "thb-pgroup__body");
+                const sectionInstance = mount(ProjectGroupSection, {
+                    target: container,
+                    props: {group, t: this.t},
+                });
+                flushSync();
+                const body = sectionInstance.getBodyEl();
                 for (const row of group.rows) {
                     this.appendTaskRow(body, row, {hideProject: true});
                 }
-                this.appendProjectGroupHead(section, group);
-                section.append(body);
-                fragment.append(section);
+                this.rowInstances.push(sectionInstance);
             }
-            container.append(fragment);
         } else {
             for (const row of list) {
                 this.appendTaskRow(container, row);
@@ -2419,7 +2367,7 @@ export class DashboardView {
         this.listEl.replaceChildren();
         this.listEl.className = `thb-dash__list thb-dash__list--task thb-embed__body${this.taskView !== "list" ? ` is-view-${this.taskView}` : ""}`;
         if (this.loading && !this.loaded) {
-            this.listEl.append(el("div", "thb-dash__empty", this.t("loading", "正在加载…")));
+            this.appendStatusNotice(this.listEl, "thb-dash__empty", this.t("loading", "正在加载…"));
             return;
         }
         this.appendTaskView(
@@ -2432,7 +2380,7 @@ export class DashboardView {
             tasks.length === 0,
         );
         if (this.truncated) {
-            this.listEl.append(el("div", "thb-dash__warn", this.t("truncated", "仅显示前 5000 个自定义块")));
+            this.appendStatusNotice(this.listEl, "thb-dash__warn", this.t("truncated", "仅显示前 5000 个自定义块"));
         }
     }
 
@@ -2556,7 +2504,7 @@ export class DashboardView {
         this.listEl.replaceChildren();
         this.listEl.className = `thb-dash__list thb-dash__list--${this.tab}${this.tab === "task" && this.taskView !== "list" ? ` is-view-${this.taskView}` : ""}`;
         if (this.loading && !this.loaded) {
-            this.listEl.append(el("div", "thb-dash__empty", t("loading", "正在加载…")));
+            this.appendStatusNotice(this.listEl, "thb-dash__empty", t("loading", "正在加载…"));
         } else if (this.tab === "inbox") {
             this.appendInbox(this.listEl, inbox);
         } else if (this.tab === "today") {
@@ -2627,7 +2575,7 @@ export class DashboardView {
             }
         }
         if (this.truncated) {
-            this.listEl.append(el("div", "thb-dash__warn", t("truncated", "仅显示前 5000 个自定义块")));
+            this.appendStatusNotice(this.listEl, "thb-dash__warn", t("truncated", "仅显示前 5000 个自定义块"));
         }
         if (this.tab === "inbox" && (this.inboxFocusPending || captureFocused)) {
             this.inboxFocusPending = false;
@@ -2697,40 +2645,6 @@ export class DashboardView {
         this.bulkProps.someSelected = someSelected;
         this.bulkProps.disabled = visible.length === 0;
         this.bulkProps.menu = this.bulkMenu;
-    }
-
-    private checkButton(row: DashboardRow, title: string, disabled = false): HTMLButtonElement {
-        const checked = isChecked(row.data, todayISO());
-        const button = el("button", "thb-check thb-check--dash");
-        button.type = "button";
-        button.dataset.action = "toggle";
-        button.dataset.id = row.id;
-        button.setAttribute("role", "checkbox");
-        button.setAttribute("aria-checked", checked ? "true" : "false");
-        button.title = title;
-        button.setAttribute("aria-label", title);
-        button.disabled = disabled || this.busy.has(row.id);
-        button.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3.2 8.6l3 3 6.6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-        return button;
-    }
-
-    private sourceButton(row: DashboardRow): HTMLButtonElement {
-        const standalone = row.storage === "standalone";
-        const source = el(
-            "button",
-            `thb-dash__source${standalone ? " is-local" : ""}`,
-            row.sourceName || (standalone ? this.t("standaloneTaskSource", "本地任务") : this.t("sourceUnknown", "未知文档")),
-        );
-        source.type = "button";
-        source.dataset.action = "open";
-        source.dataset.id = row.id;
-        const importedDoc = standalone && Boolean(row.rootID);
-        source.title = standalone
-            ? (importedDoc
-                ? `${this.t("docTaskListSourceHint", "自动收录自文档原生待办列表，点击打开来源文档")}${row.hpath ? `：${row.hpath}` : ""}`
-                : this.t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档"))
-            : `${this.t("openSource", "打开来源文档")}${row.hpath ? `：${row.hpath}` : ""}`;
-        return source;
     }
 
     /**
@@ -2849,9 +2763,10 @@ export class DashboardView {
                 ? inboxProject
                 : projects.find((item) => item.id === this.projectDetailId);
             if (detailProject) {
-                const wrap = el("div", "thb-projects");
-                this.appendProjectDetail(wrap, detailProject, today, isInbox);
-                parent.append(wrap);
+                const hostInstance = mount(ProjectsHost, {target: parent});
+                flushSync();
+                this.appendProjectDetail(hostInstance.getEl(), detailProject, today, isInbox);
+                this.rowInstances.push(hostInstance);
                 return;
             }
             this.projectDetailId = null;
@@ -3721,97 +3636,30 @@ export class DashboardView {
         } finally {
             this.miscLoadingDocs = false;
             if (this.settingsOpen) {
-                this.updateMiscDocResults();
+                this.syncMiscProps();
             }
         }
     }
 
-    private updateMiscDocResults(): void {
-        const modal = this.container.querySelector<HTMLElement>(".thb-settings-modal");
-        const results = modal?.querySelector<HTMLElement>("[data-misc-doc-results]");
-        const status = modal?.querySelector<HTMLElement>("[data-misc-doc-status]");
-        if (!modal || !results || !status) {
-            return;
-        }
-        const t = this.t;
-        const noDoc = this.deps.getSettings().quickAddWriteToDocument !== true;
-        const search = modal.querySelector<HTMLInputElement>("[data-misc-doc-search]");
-        if (search) {
-            if (search.value !== this.miscDocSearch) {
-                search.value = this.miscDocSearch;
-            }
-            search.disabled = noDoc || this.miscLoadingDocs;
-        }
-        results.replaceChildren();
-        status.classList.remove("is-selected");
-        if (this.miscLoadingDocs) {
-            status.textContent = t("loading", "正在加载…");
-            results.hidden = true;
-            return;
-        }
-        const selectedDoc = this.miscSelectedDocId
-            ? this.miscDocs.find((doc) => doc.id === this.miscSelectedDocId)
-            : undefined;
-        const term = this.miscDocSearch.trim().toLowerCase();
-        if (selectedDoc) {
-            status.textContent = fmt(t("quickAddDocSelected", "已选择：{path}"), {path: selectedDoc.hpath || selectedDoc.title});
-            status.classList.add("is-selected");
-        } else if (this.miscDocsLoaded && this.miscDocs.length === 0) {
-            status.textContent = t("quickAddNoDocs", "还没有可选文档");
-        } else {
-            status.textContent = t("quickAddDocSearchHint", "输入关键词搜索文档");
-        }
-        const docs = term
-            ? this.miscDocs.filter((doc) => `${doc.title} ${doc.hpath}`.toLowerCase().includes(term))
-            : [];
-        if (term && docs.length === 0) {
-            results.append(el("div", "thb-form-hint thb-qa-doc__empty", t("quickAddNoMatchingDocs", "没有匹配的文档")));
-            results.hidden = false;
-        } else if (docs.length > 0) {
-            for (const doc of docs) {
-                const button = document.createElement("button");
-                button.type = "button";
-                button.className = `thb-qa-doc__item${doc.id === this.miscSelectedDocId ? " is-selected" : ""}`;
-                button.dataset.action = "misc-doc-pick";
-                button.dataset.id = doc.id;
-                button.title = doc.hpath || doc.title;
-                button.textContent = doc.hpath || doc.title;
-                button.disabled = noDoc;
-                results.append(button);
-            }
-            results.hidden = false;
-        } else {
-            results.hidden = true;
-        }
-    }
-
-    private syncMiscSettingsUI(): void {
-        const misc = this.container.querySelector<HTMLElement>('.thb-settings-modal [data-settings-section="misc"]');
-        if (!misc) {
+    private syncMiscProps(): void {
+        if (!this.miscProps) {
             return;
         }
         const settings = this.deps.getSettings();
-        const noDoc = settings.quickAddWriteToDocument !== true;
-        const box = misc.querySelector<HTMLInputElement>('[data-misc-field="noDoc"]');
-        if (box) {
-            box.checked = noDoc;
-        }
-        misc.querySelector<HTMLElement>("[data-misc-target]")?.classList.toggle("is-disabled", noDoc);
-        misc.querySelectorAll<HTMLButtonElement>('[data-action="misc-target"]').forEach((button) => {
-            button.classList.toggle("is-active", button.dataset.mode === settings.quickAddDocMode);
-            button.disabled = noDoc;
-        });
-        misc.querySelectorAll<HTMLElement>("[data-misc-target-panel]").forEach((panel) => {
-            panel.hidden = panel.dataset.miscTargetPanel !== settings.quickAddDocMode;
-        });
-        this.updateMiscDocResults();
+        this.miscProps.noDoc = settings.quickAddWriteToDocument !== true;
+        this.miscProps.mode = settings.quickAddDocMode;
+        this.miscProps.docSearch = this.miscDocSearch;
+        this.miscProps.loadingDocs = this.miscLoadingDocs;
+        this.miscProps.docs = this.miscDocs;
+        this.miscProps.docsLoaded = this.miscDocsLoaded;
+        this.miscProps.selectedDocId = this.miscSelectedDocId;
     }
 
     private async saveMiscSettings(patch: Partial<PluginSettings>): Promise<void> {
         try {
             await this.deps.updateSettings(patch);
             if (this.settingsOpen) {
-                this.syncMiscSettingsUI();
+                this.syncMiscProps();
             }
         } catch (error) {
             showMessage(this.errorText(error, this.t("saveFailed", "保存失败")), 4000, "error");
@@ -5058,15 +4906,12 @@ export class DashboardView {
             showMessage(okMessage, 2200, "info");
         } catch {
             try {
-                const area = document.createElement("textarea");
-                area.value = text;
-                area.style.position = "fixed";
-                area.style.left = "-9999px";
-                area.style.opacity = "0";
-                document.body.append(area);
+                const holder = mount(ClipboardFallback, {target: document.body, props: {text}});
+                flushSync();
+                const area = holder.getTextarea();
                 area.select();
                 const ok = document.execCommand("copy");
-                area.remove();
+                void unmount(holder);
                 showMessage(ok ? okMessage : this.t("copyFailed", "复制失败"), 2500, ok ? "info" : "error");
             } catch {
                 showMessage(this.t("copyFailed", "复制失败"), 2500, "error");

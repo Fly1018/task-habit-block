@@ -1,21 +1,44 @@
 <script lang="ts">
-import type {TFunc} from "../labels";
+import type {DocOption} from "../../core/settings";
+import {fmt, type TFunc} from "../labels";
 
 interface Props {
     noDoc: boolean;
     mode: string;
     docSearch: string;
     loadingDocs: boolean;
+    docs: DocOption[];
+    docsLoaded: boolean;
+    selectedDocId: string;
     t: TFunc;
 }
 
-let {noDoc, mode, docSearch, loadingDocs, t}: Props = $props();
+let {noDoc, mode, docSearch, loadingDocs, docs, docsLoaded, selectedDocId, t}: Props = $props();
 
 const modes = $derived<[string, string][]>([
     ["inbox", t("quickAddTargetInbox", "收件箱")],
     ["daily", t("quickAddTargetDaily", "每日日记")],
     ["doc", t("quickAddTargetPickedDoc", "指定文档")],
 ]);
+
+const term = $derived(docSearch.trim().toLowerCase());
+const selectedDoc = $derived(selectedDocId ? docs.find((doc) => doc.id === selectedDocId) : undefined);
+const filteredDocs = $derived(term ? docs.filter((doc) => `${doc.title} ${doc.hpath}`.toLowerCase().includes(term)) : []);
+const showEmpty = $derived(!loadingDocs && term.length > 0 && filteredDocs.length === 0);
+const showResults = $derived(!loadingDocs && (showEmpty || filteredDocs.length > 0));
+const statusSelected = $derived(Boolean(selectedDoc) && !loadingDocs);
+const statusText = $derived.by(() => {
+    if (loadingDocs) {
+        return t("loading", "正在加载…");
+    }
+    if (selectedDoc) {
+        return fmt(t("quickAddDocSelected", "已选择：{path}"), {path: selectedDoc.hpath || selectedDoc.title});
+    }
+    if (docsLoaded && docs.length === 0) {
+        return t("quickAddNoDocs", "还没有可选文档");
+    }
+    return t("quickAddDocSearchHint", "输入关键词搜索文档");
+});
 </script>
 
 <div class="thb-settings-page thb-settings-misc">
@@ -61,10 +84,25 @@ const modes = $derived<[string, string][]>([
                     value={docSearch}
                     disabled={noDoc || loadingDocs}
                 />
-                <div class="thb-form-hint thb-qa-doc__status" data-misc-doc-status="1">
-                    {loadingDocs ? t("loading", "正在加载…") : t("quickAddDocSearchHint", "输入关键词搜索文档")}
+                <div class={`thb-form-hint thb-qa-doc__status${statusSelected ? " is-selected" : ""}`} data-misc-doc-status="1">
+                    {statusText}
                 </div>
-                <div class="thb-qa-doc__results" data-misc-doc-results="1" hidden></div>
+                <div class="thb-qa-doc__results" data-misc-doc-results="1" hidden={!showResults}>
+                    {#if showEmpty}
+                        <div class="thb-form-hint thb-qa-doc__empty">{t("quickAddNoMatchingDocs", "没有匹配的文档")}</div>
+                    {:else if showResults}
+                        {#each filteredDocs as doc (doc.id)}
+                            <button
+                                type="button"
+                                class={`thb-qa-doc__item${doc.id === selectedDocId ? " is-selected" : ""}`}
+                                data-action="misc-doc-pick"
+                                data-id={doc.id}
+                                title={doc.hpath || doc.title}
+                                disabled={noDoc}
+                            >{doc.hpath || doc.title}</button>
+                        {/each}
+                    {/if}
+                </div>
             </div>
         </div>
 
