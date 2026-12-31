@@ -17,7 +17,7 @@ test("手机端兼容：manifest 声明 mobile/browser-mobile 且入口绕开 op
     assert.ok(indexSource.includes("restoreMobileDashboard"));
     assert.ok(indexSource.includes("FEISHU_ATTEMPT_STORAGE"));
     assert.ok(indexSource.includes("stateSnapshot"));
-    const css = fs.readFileSync(path.join(root, "src/index.css"), "utf8");
+    const css = fs.readFileSync(path.join(root, "src/index.scss"), "utf8");
     assert.ok(css.includes(".thb-mobile-shell"));
     assert.ok(css.includes(".thb-mobile-bar"));
 });

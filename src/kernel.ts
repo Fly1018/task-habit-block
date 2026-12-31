@@ -1,7 +1,7 @@
 import type {IHttpResponse, IServerRequest} from "siyuan/kernel";
-import {todayISO} from "../core/date";
-import {buildBlockMarkdown} from "../core/markdown";
-import {extractPluginData, serializeData, type ThData, type ThKind} from "../core/model";
+import {todayISO} from "./core/date";
+import {buildBlockMarkdown} from "./core/markdown";
+import {extractPluginData, serializeData, type ThData, type ThKind} from "./core/model";
 import {
     makeStandaloneId,
     normalizeStandaloneTasks,
@@ -10,7 +10,7 @@ import {
     updateStandaloneTask,
     upsertStandaloneTask,
     type StandaloneTasksFile,
-} from "../core/standalone";
+} from "./core/standalone";
 import {
     executeOpenAction,
     OPEN_ACTIONS,
@@ -22,7 +22,7 @@ import {
     type OpenApiAppendResult,
     type OpenApiRow,
     type OpenApiStore,
-} from "../core/openapi";
+} from "./core/openapi";
 
 /**
  * 思源内核插件脚本（kernel.js）：

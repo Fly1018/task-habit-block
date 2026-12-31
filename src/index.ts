@@ -1,5 +1,5 @@
 import {fetchSyncPost, getFrontend, openTab, Plugin, showMessage} from "siyuan";
-import "./index.css";
+import "./index.scss";
 import {recordFocusSession, setTaskStatus, taskStatus} from "./core/actions";
 import {
     buildFeishuSyncPlan,

@@ -101,7 +101,7 @@ test("v0.30 飞书同步：内核 forwardProxy 调开放接口、任务/日程�
     assert.ok(indexSource.includes("feishuAuthorizeUrl"));
     assert.equal(indexSource.includes("private checkBotPush(): void"), false);
     assert.equal(indexSource.includes("sendFeishuPayload"), false);
-    const cssSource = fs.readFileSync(path.resolve(import.meta.dirname, "../src/index.css"), "utf8");
+    const cssSource = fs.readFileSync(path.resolve(import.meta.dirname, "../src/index.scss"), "utf8");
     assert.ok(cssSource.includes(".thb-feishu-rows"));
     assert.ok(cssSource.includes(".thb-feishu-auth"));
     assert.ok(cssSource.includes(".thb-feishu-summary"));

@@ -1,4 +1,15 @@
+.idea
+.vscode
+.DS_Store
+package-lock.json
+*.tsbuildinfo
+.svelte-check/
+package.zip
 node_modules/
 *.log
 .install-backup/
 backup-*.zip
+dev
+dist
+build
+tmp
