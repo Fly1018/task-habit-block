@@ -92,6 +92,8 @@ let habitCount = $state(untrack(() => {
 }));
 let habitSkipHolidays = $state(untrack(() => (edit?.kind === "habit" && edit.repeat?.skipHolidays === true)));
 let openPicker = $state<string | null>(null);
+let openPickerUp = $state(false);
+let openPickerMaxHeight = $state(280);
 
 interface SubtaskDraft {
     id: string;
@@ -168,8 +170,28 @@ const chooseKind = (next: "task" | "habit"): void => {
     onKindChange?.(next);
 };
 
-const togglePicker = (name: string): void => {
-    openPicker = openPicker === name ? null : name;
+const togglePicker = (name: string, event?: MouseEvent): void => {
+    if (openPicker === name) {
+        openPicker = null;
+        return;
+    }
+    let up = false;
+    let maxHeight = 280;
+    const button = event?.currentTarget as HTMLElement | null;
+    if (button) {
+        const rect = button.getBoundingClientRect();
+        const panel = button.closest(".thb-modal__panel") as HTMLElement | null;
+        const boundary = panel?.getBoundingClientRect();
+        const top = boundary ? boundary.top : 0;
+        const bottom = boundary ? boundary.bottom : window.innerHeight;
+        const spaceBelow = Math.max(0, bottom - rect.bottom - 8);
+        const spaceAbove = Math.max(0, rect.top - top - 8);
+        up = spaceBelow < 280 && spaceAbove > spaceBelow;
+        maxHeight = Math.max(120, Math.min(280, up ? spaceAbove : spaceBelow));
+    }
+    openPicker = name;
+    openPickerUp = up;
+    openPickerMaxHeight = maxHeight;
 };
 
 const choosePicker = (name: string, value: string): void => {
@@ -351,12 +373,12 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                         <div class="thb-form-row">
                             <span class="thb-form-row__label">{t("repeatLabel", "重复")}</span>
                             <div class="thb-pick" data-picker="repeat">
-                                <button class="thb-pick__btn" type="button" aria-haspopup="listbox" aria-expanded={openPicker === "repeat" ? "true" : "false"} onclick={() => togglePicker("repeat")}>
+                                <button class="thb-pick__btn" type="button" aria-haspopup="listbox" aria-expanded={openPicker === "repeat" ? "true" : "false"} onclick={(event) => togglePicker("repeat", event)}>
                                     <span class="thb-pick__label">{repeatLabel}</span><span class="thb-pick__caret">▾</span>
                                 </button>
                                 <input type="hidden" data-qa-field="repeat" value={repeatValue} />
                                 {#if openPicker === "repeat"}
-                                    <div class="thb-pick__menu" role="listbox">
+                                    <div class={`thb-pick__menu${openPickerUp ? " is-up" : ""}`} style={`max-height:${openPickerMaxHeight}px`} role="listbox">
                                         {#each repeatOptions as [value, label] (value)}
                                             <button type="button" class={`thb-pick__item${value === repeatValue ? " is-active" : ""}`} data-pick-value={value} onclick={() => choosePicker("repeat", value)}>{label}</button>
                                         {/each}
@@ -378,12 +400,12 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                         <div class="thb-form-row">
                             <span class="thb-form-row__label">{t("projectAssignLabel", "所属项目")}</span>
                             <div class="thb-pick" data-picker="projectId">
-                                <button class="thb-pick__btn" type="button" aria-haspopup="listbox" aria-expanded={openPicker === "projectId" ? "true" : "false"} onclick={() => togglePicker("projectId")}>
+                                <button class="thb-pick__btn" type="button" aria-haspopup="listbox" aria-expanded={openPicker === "projectId" ? "true" : "false"} onclick={(event) => togglePicker("projectId", event)}>
                                     <span class="thb-pick__label">{projectLabel}</span><span class="thb-pick__caret">▾</span>
                                 </button>
                                 <input type="hidden" data-qa-field="projectId" value={projectValue} />
                                 {#if openPicker === "projectId"}
-                                    <div class="thb-pick__menu" role="listbox">
+                                    <div class={`thb-pick__menu${openPickerUp ? " is-up" : ""}`} style={`max-height:${openPickerMaxHeight}px`} role="listbox">
                                         {#each projectOptions as [value, label] (value)}
                                             <button type="button" class={`thb-pick__item${value === projectValue ? " is-active" : ""}`} data-pick-value={value} onclick={() => choosePicker("projectId", value)}>{label}</button>
                                         {/each}
@@ -395,12 +417,12 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                         <div class="thb-form-row">
                             <span class="thb-form-row__label">{t("priorityLabel", "优先级")}</span>
                             <div class="thb-pick" data-picker="priority">
-                                <button class="thb-pick__btn" type="button" aria-haspopup="listbox" aria-expanded={openPicker === "priority" ? "true" : "false"} onclick={() => togglePicker("priority")}>
+                                <button class="thb-pick__btn" type="button" aria-haspopup="listbox" aria-expanded={openPicker === "priority" ? "true" : "false"} onclick={(event) => togglePicker("priority", event)}>
                                     <span class="thb-pick__label">{priorityLabel}</span><span class="thb-pick__caret">▾</span>
                                 </button>
                                 <input type="hidden" data-qa-field="priority" value={priorityValue} />
                                 {#if openPicker === "priority"}
-                                    <div class="thb-pick__menu" role="listbox">
+                                    <div class={`thb-pick__menu${openPickerUp ? " is-up" : ""}`} style={`max-height:${openPickerMaxHeight}px`} role="listbox">
                                         {#each priorityOptions as [value, label] (value)}
                                             <button type="button" class={`thb-pick__item${value === priorityValue ? " is-active" : ""}`} data-pick-value={value} onclick={() => choosePicker("priority", value)}>{label}</button>
                                         {/each}
@@ -560,12 +582,12 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                                     type="button"
                                     aria-haspopup="listbox"
                                     aria-expanded={openPicker === "habitFreq" ? "true" : "false"}
-                                    onclick={() => togglePicker("habitFreq")}
+                                    onclick={(event) => togglePicker("habitFreq", event)}
                                 >
                                     <span class="thb-pick__label">{habitFreqLabel}</span><span class="thb-pick__caret">▾</span>
                                 </button>
                                 {#if openPicker === "habitFreq"}
-                                    <div class="thb-pick__menu" role="listbox">
+                                    <div class={`thb-pick__menu${openPickerUp ? " is-up" : ""}`} style={`max-height:${openPickerMaxHeight}px`} role="listbox">
                                         {#each habitFreqOptions as [value, label] (value)}
                                             <button type="button" class={`thb-pick__item${value === habitFreq ? " is-active" : ""}`} data-pick-value={value} onclick={() => choosePicker("habitFreq", value)}>{label}</button>
                                         {/each}

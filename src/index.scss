@@ -2604,6 +2604,11 @@
     box-shadow: 0 14px 30px -14px rgba(24, 36, 72, 0.35);
 }
 
+.thb-pick__menu.is-up {
+    top: auto;
+    bottom: calc(100% + 4px);
+}
+
 .thb-pick__item {
     display: flex;
     align-items: center;
