@@ -4,6 +4,7 @@ import {fmt, priorityText, type TFunc} from "../labels";
 import {encodeRepeatValue, repeatSelectLabel} from "../dashboardExt";
 import type {ThRepeat, ThSubtask} from "../../core/model";
 import type {DependencyRow} from "../../core/dependencies";
+import type {QuantityDetectionResult} from "../../core/quantityDetect";
 import DependencyPicker from "./DependencyPicker.svelte";
 
 export interface QuickAddEditData {
@@ -173,6 +174,18 @@ export function applyDetected(result: {date?: string; time?: string; cleanTitle?
     }
     if (result.repeat) {
         repeatValue = encodeRepeatValue(result.repeat);
+    }
+}
+
+export function applyQuantityDetected(result: QuantityDetectionResult): void {
+    if (typeof result.target === "number" && Number.isFinite(result.target) && result.target > 0) {
+        target = String(result.target);
+    }
+    if (result.unit) {
+        unit = result.unit;
+    }
+    if (result.cleanTitle) {
+        title = result.cleanTitle;
     }
 }
 </script>
@@ -408,6 +421,15 @@ export function applyDetected(result: {date?: string; time?: string; cleanTitle?
             </div>
 
             <div class="thb-modal__group" data-qa-group="habit" hidden={kind !== "habit"}>
+                <div class="thb-detect-bar thb-quickadd__qty-detect">
+                    <button
+                        class="thb-detect-btn"
+                        type="button"
+                        data-action="quick-detect-quantity"
+                        title={t("smartQtyHint", "支持：喝水 2000ml、看书 30 页、跑步 5 公里、背单词 50 个；也可以只输入「喝水」「看书」等自动推断单位")}
+                    >✨ {t("smartQtyDetect", "智能识别单位")}</button>
+                    <span class="thb-detect-status" data-qa-qty-status="1">{t("smartQtyHintShort", "试试输入：喝水 2000ml、看书 30 页")}</span>
+                </div>
                 <div class="thb-form-grid">
                     <label class="thb-form-row">
                         <span class="thb-form-row__label">{t("qtyTarget", "目标")}</span>

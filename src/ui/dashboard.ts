@@ -57,6 +57,7 @@ import {
 import {buildGanttModel} from "../core/gantt";
 import {isInboxTask, selectionToTaskTitle} from "../core/inbox";
 import {parseNaturalDateTime} from "../core/naturalDate";
+import {parseHabitQuantity, type QuantityDetectionResult} from "../core/quantityDetect";
 import {
     type ThData,
     type ThPriority,
@@ -404,7 +405,10 @@ export class DashboardView {
     private settingsExtraInstances: Record<string, any>[] = [];
     private focusModalInstance: Record<string, any> | null = null;
     private settingsModalInstance: Record<string, any> | null = null;
-    private quickAddInstance: {applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void} | null = null;
+    private quickAddInstance: {
+        applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void;
+        applyQuantityDetected?: (result: QuantityDetectionResult) => void;
+    } | null = null;
     private shellInstance: Record<string, any> | null = null;
     private embedShellInstance: Record<string, any> | null = null;
     private summaryEl: HTMLElement | null = null;
@@ -1423,6 +1427,9 @@ export class DashboardView {
                 return;
             case "quick-detect-date":
                 this.detectQuickAddDate();
+                return;
+            case "quick-detect-quantity":
+                this.detectQuickAddQuantity();
                 return;
             case "quick-kind":
                 this.switchQuickKind(target.dataset.kind === "habit" ? "habit" : "task");
@@ -3856,6 +3863,56 @@ export class DashboardView {
         showMessage(fmt(t("smartDateApplied", "已识别并填好：{value}"), {value: summary}), 2500, "info");
     }
 
+    /** 从习惯标题中识别目标数量和单位（如「喝水 2000ml」），无数量时按关键词推断单位。 */
+    private detectQuickAddQuantity(): void {
+        const t = this.t;
+        const modal = this.container.querySelector<HTMLElement>(".thb-quickadd");
+        if (!modal) {
+            return;
+        }
+        const titleInput = modal.querySelector<HTMLInputElement>('[data-qa-field="title"]');
+        const status = modal.querySelector<HTMLElement>("[data-qa-qty-status]");
+        const raw = (titleInput?.value ?? "").trim();
+        if (!raw) {
+            if (status) {
+                status.textContent = t("smartQtyNeedTitle", "请先输入习惯名称");
+                status.className = "thb-detect-status is-error";
+            }
+            showMessage(t("smartQtyNeedTitle", "请先输入习惯名称"), 2500, "error");
+            titleInput?.focus();
+            return;
+        }
+        const result = parseHabitQuantity(raw);
+        if (result.source === "none") {
+            if (status) {
+                status.textContent = `❌ ${t("smartQtyNotFound", "未识别到数量或单位，可试试：喝水 2000ml")}`;
+                status.className = "thb-detect-status is-error";
+            }
+            showMessage(t("smartQtyNotFound", "未识别到数量或单位，可试试：喝水 2000ml"), 2800, "error");
+            titleInput?.focus();
+            return;
+        }
+        this.quickAddInstance?.applyQuantityDetected?.(result);
+        const parts: string[] = [];
+        if (typeof result.target === "number" && result.unit) {
+            parts.push(`${result.target} ${result.unit}`);
+        } else if (result.unit) {
+            parts.push(result.unit);
+        }
+        if (result.cleanTitle) {
+            parts.push(fmt(t("smartQtyTitleCleaned", "标题改为「{title}」"), {title: result.cleanTitle}));
+        }
+        const summary = parts.join(" · ");
+        if (status) {
+            status.textContent = `✓ ${summary}`;
+            status.className = "thb-detect-status is-ok";
+        }
+        const message = result.source === "unit"
+            ? fmt(t("smartQtyUnitOnly", "已识别单位：{unit}，请填写目标"), {unit: result.unit ?? ""})
+            : fmt(t("smartQtyApplied", "已识别并填好：{value}"), {value: summary});
+        showMessage(message, 2600, "info");
+    }
+
     private async loadMiscDocs(): Promise<void> {
         try {
             this.miscDocs = await this.deps.fetchDocs();
@@ -4137,7 +4194,10 @@ export class DashboardView {
                     this.quickAddKind = kind;
                 },
             },
-        }) as {applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void};
+        }) as {
+            applyDetected?: (result: {date?: string; time?: string; cleanTitle?: string; repeat?: any}) => void;
+            applyQuantityDetected?: (result: QuantityDetectionResult) => void;
+        };
         const titleInput = this.container.querySelector<HTMLInputElement>('[data-qa-field="title"]');
         window.setTimeout(() => titleInput?.focus(), 0);
     }
