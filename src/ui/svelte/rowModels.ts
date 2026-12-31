@@ -452,6 +452,105 @@ export function buildTaskCardView(
     };
 }
 
+export interface TaskTableRowView {
+    row: RowLike;
+    rootClass: string;
+    busy: boolean;
+    checked: boolean;
+    cancelled: boolean;
+    checkTitle: string;
+    checkDisabled: boolean;
+    title: string;
+    titleHint: string;
+    showStatusMenu: boolean;
+    statusStaticText: string;
+    statusMenuClass: string;
+    statusLabel: string;
+    statusSummaryTitle: string;
+    statusItems: ControlItemView[];
+    priorityMenuClass: string;
+    priorityLabel: string;
+    prioritySummaryTitle: string;
+    priorityItems: ControlItemView[];
+    dueClass: string;
+    dueValue: string;
+    dueLabel: string;
+    dueHint: string;
+    remindClass: string;
+    remindValue: string;
+    remindHint: string;
+    remindLabel: string;
+    projectBadge: {
+        className: string;
+        text: string;
+        title: string;
+        projectId: string;
+    } | null;
+    estimateText: string;
+    tagsText: string;
+    sourceClass: string;
+    sourceLabel: string;
+    sourceTitle: string;
+}
+
+export function buildTaskTableRowView(
+    row: RowLike,
+    today: ISODate,
+    busy: boolean,
+    project: ThProject | null,
+    t: TFunc,
+): TaskTableRowView {
+    const data = row.data;
+    const checked = isChecked(data, today);
+    const pending = isTaskPending(data, today);
+    const cancelled = isTaskCancelled(data);
+    const overdue = pending && Boolean(data.due) && (data.due as string) < today;
+    const card = buildTaskCardView(row, today, busy, project, false, false, t);
+    const source = sourceInfo(row, t);
+    return {
+        row,
+        rootClass: `thb-ttable__row${checked ? " is-done" : ""}${cancelled ? " is-cancelled" : ""}${overdue ? " is-overdue" : ""}`,
+        busy,
+        checked,
+        cancelled,
+        checkTitle: card.checkTitle,
+        checkDisabled: card.checkDisabled,
+        title: card.mainTitle,
+        titleHint: card.mainHint,
+        showStatusMenu: card.showStatusMenu,
+        statusStaticText: card.statusStaticText,
+        statusMenuClass: card.statusMenuClass,
+        statusLabel: card.statusLabel,
+        statusSummaryTitle: card.statusSummaryTitle,
+        statusItems: card.statusItems,
+        priorityMenuClass: card.priorityMenuClass,
+        priorityLabel: card.priorityLabel,
+        prioritySummaryTitle: card.prioritySummaryTitle,
+        priorityItems: card.priorityItems,
+        dueClass: card.dueClass,
+        dueValue: card.dueValue,
+        dueLabel: card.dueLabel,
+        dueHint: card.dueHint,
+        remindClass: card.remindClass,
+        remindValue: card.remindValue,
+        remindHint: card.remindHint,
+        remindLabel: card.remindLabel,
+        projectBadge: project
+            ? {
+                className: `thb-badge thb-badge--project thb-badge--parent is-color-${project.color}`,
+                text: `↳ ${t("fromProject", "来自项目")} · ${project.title}`,
+                title: fmt(t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: project.title}),
+                projectId: project.id,
+            }
+            : null,
+        estimateText: data.estimate && data.estimate > 0 ? minutesText(data.estimate, t) : "—",
+        tagsText: data.tags && data.tags.length > 0 ? data.tags.map((tag) => `#${tag}`).join(" ") : "—",
+        sourceClass: source.className,
+        sourceLabel: source.label,
+        sourceTitle: source.title,
+    };
+}
+
 export function buildHabitRowView(
     row: RowLike,
     today: ISODate,

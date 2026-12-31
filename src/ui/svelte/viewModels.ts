@@ -1,10 +1,10 @@
-import {taskStatus} from "../../core/actions";
+import {isTaskPending, taskStatus} from "../../core/actions";
 import type {ISODate} from "../../core/date";
 import type {ThTaskStatus} from "../../core/model";
 import {taskProject, type ThProject} from "../../core/projects";
-import {monthGridDays, monthKeyOf, taskQuadrant, type QuadrantKey, type TaskProjectGroup} from "../../core/taskViews";
+import {monthGridDays, monthKeyOf, taskQuadrant, timelineBucketFor, TIMELINE_BUCKETS, type QuadrantKey, type TaskProjectGroup, type TimelineBucket} from "../../core/taskViews";
 import {fmt, minutesText, statusText, type TFunc} from "../labels";
-import type {RowLike} from "./rowModels";
+import {buildTaskTableRowView, type RowLike, type TaskTableRowView} from "./rowModels";
 
 export interface ProjectGroupView {
     key: string;
@@ -229,6 +229,136 @@ export function buildCalendarViewModel(input: CalendarViewModelInput): CalendarV
             }
             : null,
     };
+}
+
+export interface TimelineGroupView {
+    key: TimelineBucket;
+    groupClass: string;
+    dotClass: string;
+    label: string;
+    countText: string;
+    groups: ProjectGroupView[] | null;
+    rows: RowLike[];
+}
+
+export interface TimelineViewModel {
+    groups: TimelineGroupView[];
+}
+
+export function buildTimelineViewModel(
+    rows: RowLike[],
+    today: ISODate,
+    groupRows: (rows: RowLike[]) => TaskProjectGroup<RowLike>[] | null,
+    t: TFunc,
+): TimelineViewModel {
+    const groups: Record<TimelineBucket, RowLike[]> = {
+        overdue: [],
+        today: [],
+        next7: [],
+        later: [],
+        finished: [],
+        noDue: [],
+    };
+    for (const row of rows) {
+        const bucket = timelineBucketFor(row.data.due, today, isTaskPending(row.data, today));
+        groups[bucket].push(row);
+    }
+    const labels: Record<TimelineBucket, [string, string]> = {
+        overdue: ["timelineOverdue", "已逾期"],
+        today: ["timelineToday", "今天"],
+        next7: ["timelineNext7", "未来 7 天"],
+        later: ["timelineLater", "更晚"],
+        finished: ["timelineFinished", "已结束"],
+        noDue: ["timelineNoDue", "无日期"],
+    };
+    const views: TimelineGroupView[] = [];
+    for (const key of TIMELINE_BUCKETS) {
+        const items = groups[key];
+        if (items.length === 0) {
+            continue;
+        }
+        const grouped = groupRows(items);
+        const [labelKey, fallback] = labels[key];
+        views.push({
+            key,
+            groupClass: `thb-tl__group thb-tl__group--${key}`,
+            dotClass: `thb-tl__dot thb-tl__dot--${key}`,
+            label: t(labelKey, fallback),
+            countText: fmt(t("weekDayCount", "{n} 项"), {n: items.length}),
+            groups: grouped ? grouped.map((group) => buildProjectGroupView(group, t)) : null,
+            rows: items,
+        });
+    }
+    return {groups: views};
+}
+
+export interface TaskTableHeaderView {
+    label: string;
+    className: string;
+}
+
+export interface TaskTableGroupEntry {
+    type: "group";
+    group: ProjectGroupView;
+}
+
+export interface TaskTableRowEntry {
+    type: "row";
+    view: TaskTableRowView;
+}
+
+export type TaskTableEntry = TaskTableGroupEntry | TaskTableRowEntry;
+
+export interface TaskTableModel {
+    headers: TaskTableHeaderView[];
+    entries: TaskTableEntry[];
+}
+
+export function buildTaskTableModel(
+    rows: RowLike[],
+    groups: TaskProjectGroup<RowLike>[] | null,
+    today: ISODate,
+    projects: ThProject[],
+    busyIds: string[],
+    t: TFunc,
+): TaskTableModel {
+    const headerDefs: {label: string; className?: string}[] = [
+        {label: "✓", className: "thb-ttable__th--check"},
+        {label: t("tableTask", "任务"), className: "thb-ttable__th--task"},
+        {label: t("statusLabel", "状态")},
+        {label: t("priorityLabel", "优先级")},
+        {label: t("dueLabel", "截止日期")},
+        {label: t("taskRemindTimeLabel", "提醒时间")},
+        {label: t("tableFromProject", "来自项目")},
+        {label: t("estimateLabel", "预计耗时")},
+        {label: t("tagsLabel", "标签")},
+        {label: t("tableSource", "所在文档")},
+    ];
+    const headers: TaskTableHeaderView[] = headerDefs.map((def) => ({
+        label: def.label,
+        className: `thb-ttable__th${def.className ? ` ${def.className}` : ""}`,
+    }));
+    const entries: TaskTableEntry[] = [];
+    const appendRow = (row: RowLike): void => {
+        const project = taskProject(row.data, projects) ?? null;
+        entries.push({
+            type: "row",
+            view: buildTaskTableRowView(row, today, busyIds.includes(row.id), project, t),
+        });
+    };
+    if (groups) {
+        for (const group of groups) {
+            entries.push({type: "group", group: buildProjectGroupView(group, t)});
+            for (const row of group.rows) {
+                appendRow(row);
+            }
+        }
+    } else {
+        for (const row of rows) {
+            appendRow(row);
+        }
+    }
+    return {headers, entries};
 }
 
 export interface WeekHabitView {

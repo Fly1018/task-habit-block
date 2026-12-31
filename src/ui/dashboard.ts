@@ -13,7 +13,6 @@ import {
     postponeTask,
     setTaskStatus,
     skipCurrent,
-    taskStatus,
     toggleCheck,
     togglePause,
     toggleSkipToday,
@@ -72,8 +71,6 @@ import {
     resolveTaskView,
     shiftMonthKey,
     sortTaskRows,
-    timelineBucketFor,
-    TIMELINE_BUCKETS,
     TASK_DENSITIES,
     TASK_SORT_KEYS,
     TASK_VIEW_MODES,
@@ -86,7 +83,6 @@ import {
     type TaskSortCriterionKey,
     type TaskSortKey,
     type TaskViewMode,
-    type TimelineBucket,
 } from "../core/taskViews";
 import {
     buildReport,
@@ -139,18 +135,18 @@ import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
 import KanbanView from "./svelte/KanbanView.svelte";
 import MatrixView from "./svelte/MatrixView.svelte";
-import TaskCard from "./svelte/TaskCard.svelte";
+import TableView from "./svelte/TableView.svelte";
+import TimelineView from "./svelte/TimelineView.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
-import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildWeekViewModel} from "./svelte/viewModels";
+import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     dueText,
     fmt,
     minutesText,
     priorityText,
-    repeatText,
     shortDate,
     statusText,
     weekdayNames,
@@ -245,7 +241,6 @@ const TAB_GROUP: Record<TabKey, TabGroup> = {
 };
 /** 内置默认项目「收件箱」：未指定 projectId 的任务都归在这里。 */
 const INBOX_PROJECT_ID = "__inbox__";
-const STATUSES: ThTaskStatus[] = ["todo", "doing", "done", "cancelled"];
 const REPORT_METRICS: ReportMetric[] = ["count", "done", "pending", "overdue", "minutes", "checkins", "rate", "streak"];
 
 /** 面板勾选写入后延迟对账的间隔（毫秒），给内核 SQL 索引留出追平时间。 */
@@ -3049,9 +3044,9 @@ export class DashboardView {
         } else if (list.length === 0 && view !== "timeline") {
             container.append(this.buildEmptyState(emptyText, showCreate));
         } else if (view === "table") {
-            container.append(this.buildTaskTable(list, groups));
+            this.appendTableView(container, list, groups);
         } else if (view === "timeline") {
-            container.append(this.buildTimeline(list, showCreate));
+            this.appendTimelineView(container, list, showCreate);
         } else if (groups) {
             const fragment = document.createDocumentFragment();
             for (const group of groups) {
@@ -3382,23 +3377,6 @@ export class DashboardView {
      * 所有任务视图共用的「来自项目」父任务徽标。
      * 项目本身只存在于设置 projects 中，这里仅根据任务 projectId 关联展示，不复制数据。
      */
-    private projectParentBadge(data: ThData, options: {compact?: boolean} = {}): HTMLButtonElement | null {
-        const project = taskProject(data, this.deps.getSettings().projects);
-        if (!project) {
-            return null;
-        }
-        const node = el(
-            "button",
-            `thb-badge thb-badge--project thb-badge--parent is-color-${project.color}${options.compact ? " is-compact" : ""}`,
-        );
-        node.type = "button";
-        node.textContent = `↳ ${this.t("fromProject", "来自项目")} · ${project.title}`;
-        node.title = fmt(this.t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: project.title});
-        node.dataset.action = "open-project";
-        node.dataset.projectId = project.id;
-        return node;
-    }
-
     /** 打开并定位到某个父项目；文档内嵌入视图交给总览面板处理。 */
     private openParentProject(projectId: string): void {
         if (!projectId) {
@@ -4597,23 +4575,6 @@ export class DashboardView {
         }
     }
 
-    private appendTaskCard(parent: HTMLElement, row: DashboardRow, options: {draggable?: boolean; weekMode?: boolean} = {}): void {
-        const project = taskProject(row.data, this.deps.getSettings().projects) ?? null;
-        const instance = mount(TaskCard, {
-            target: parent,
-            props: {
-                row,
-                today: todayISO(),
-                busy: this.busy.has(row.id),
-                project,
-                draggable: Boolean(options.draggable),
-                weekMode: Boolean(options.weekMode),
-                t: this.t,
-            },
-        });
-        this.rowInstances.push(instance);
-    }
-
     private appendTaskRow(parent: HTMLElement, row: DashboardRow, options: {hideProject?: boolean} = {}): void {
         const project = taskProject(row.data, this.deps.getSettings().projects) ?? null;
         const instance = mount(TaskRow, {
@@ -4639,6 +4600,53 @@ export class DashboardView {
                 today: todayISO(),
                 busy: this.busy.has(row.id),
                 t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
+    private appendTimelineView(parent: HTMLElement, rows: DashboardRow[], showCreate: boolean): void {
+        const today = todayISO();
+        if (rows.length === 0) {
+            parent.append(this.buildEmptyState(this.t("emptyTasks", "没有符合条件的任务"), showCreate));
+            return;
+        }
+        const model = buildTimelineViewModel(
+            rows,
+            today,
+            (items) => this.taskProjectGroups(items as DashboardRow[]),
+            this.t,
+        );
+        const instance = mount(TimelineView, {
+            target: parent,
+            props: {
+                model,
+                projects: this.deps.getSettings().projects,
+                today,
+                busyIds: Array.from(this.busy),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
+    private appendTableView(
+        parent: HTMLElement,
+        rows: DashboardRow[],
+        groups: TaskProjectGroup<DashboardRow>[] | null,
+    ): void {
+        const model = buildTaskTableModel(
+            rows,
+            groups,
+            todayISO(),
+            this.deps.getSettings().projects,
+            Array.from(this.busy),
+            this.t,
+        );
+        const instance = mount(TableView, {
+            target: parent,
+            props: {
+                model,
             },
         });
         this.rowInstances.push(instance);
@@ -5256,94 +5264,6 @@ export class DashboardView {
         panel.style.zIndex = "1000";
     }
 
-    private buildStatusControl(row: DashboardRow): HTMLElement {
-        const t = this.t;
-        const data = row.data;
-        if (data.repeat) {
-            return el("span", "thb-vctl thb-vctl--static", `🔁 ${repeatText(data.repeat, t)}`);
-        }
-        const status = taskStatus(data);
-        const menu = el("details", `thb-statusmenu thb-vctlmenu thb-statusmenu--${status}`);
-        menu.dataset.id = row.id;
-        const summary = el("summary", "thb-statusmenu__btn");
-        summary.title = t("statusLabel", "状态");
-        summary.setAttribute("aria-label", t("statusLabel", "状态"));
-        summary.append(statusText(status, t), el("span", "thb-statusmenu__caret", "▾"));
-        const list = el("div", "thb-statusmenu__menu");
-        for (const item of STATUSES) {
-            const btn = el("button", `thb-statusmenu__item${item === status ? " is-active" : ""}`, statusText(item, t));
-            btn.type = "button";
-            btn.dataset.action = "row-status-set";
-            btn.dataset.id = row.id;
-            btn.dataset.status = item;
-            list.append(btn);
-        }
-        menu.append(summary, list);
-        return menu;
-    }
-
-    private buildPriorityControl(row: DashboardRow): HTMLElement {
-        const t = this.t;
-        const current = row.data.priority ?? 0;
-        const menu = el("details", `thb-statusmenu thb-vctlmenu thb-prioritymenu thb-prioritymenu--p${current}`);
-        menu.dataset.id = row.id;
-        const summary = el("summary", "thb-statusmenu__btn");
-        summary.title = t("priorityLabel", "优先级");
-        summary.setAttribute("aria-label", t("priorityLabel", "优先级"));
-        summary.append(priorityText(current, t), el("span", "thb-statusmenu__caret", "▾"));
-        const list = el("div", "thb-statusmenu__menu");
-        for (const value of [0, 1, 2, 3] as ThPriority[]) {
-            const btn = el("button", `thb-statusmenu__item${value === current ? " is-active" : ""}`, priorityText(value, t));
-            btn.type = "button";
-            btn.dataset.action = "row-priority-set";
-            btn.dataset.id = row.id;
-            btn.dataset.priority = String(value);
-            list.append(btn);
-        }
-        menu.append(summary, list);
-        return menu;
-    }
-
-    private buildDueControl(row: DashboardRow): HTMLInputElement {
-        const t = this.t;
-        const input = document.createElement("input");
-        input.type = "date";
-        input.className = "b3-text-field thb-vctl thb-vctl--due";
-        input.value = row.data.due ?? "";
-        input.dataset.cardAction = "row-due";
-        input.dataset.id = row.id;
-        input.title = t("dueLabel", "截止日期");
-        input.setAttribute("aria-label", t("dueLabel", "截止日期"));
-        const due = row.data.due;
-        if (due) {
-            const today = todayISO();
-            const pending = isTaskPending(row.data, today);
-            const cancelled = isTaskCancelled(row.data);
-            if (pending && due < today) {
-                input.classList.add("is-overdue");
-            } else if (pending && due === today) {
-                input.classList.add("is-today");
-            } else if (!pending || cancelled) {
-                input.classList.add("is-muted");
-            }
-        }
-        return input;
-    }
-
-    private buildRemindTimeControl(row: DashboardRow): HTMLInputElement {
-        const t = this.t;
-        const input = document.createElement("input");
-        input.type = "time";
-        input.className = "b3-text-field thb-vctl thb-vctl--remind";
-        input.step = "60";
-        input.value = row.data.remindTime ?? "";
-        input.dataset.cardAction = "row-remind-time";
-        input.dataset.id = row.id;
-        input.title = t("taskRemindTimeHint", "留空沿用默认提醒时间");
-        input.setAttribute("aria-label", t("taskRemindTimeLabel", "提醒时间"));
-        return input;
-    }
-
     private restoreCalendarScroll(cal: HTMLElement): void {
         const pending = this.calendarScrollPending;
         this.calendarScrollPending = null;
@@ -5366,193 +5286,6 @@ export class DashboardView {
             }
         }
         cal.scrollTop = Math.max(0, Math.min(max, this.calendarScrollTop));
-    }
-
-    private buildTimeline(rows: DashboardRow[], showCreate = false): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        if (rows.length === 0) {
-            return this.buildEmptyState(t("emptyTasks", "没有符合条件的任务"), showCreate);
-        }
-        const groups: Record<TimelineBucket, DashboardRow[]> = {
-            overdue: [],
-            today: [],
-            next7: [],
-            later: [],
-            finished: [],
-            noDue: [],
-        };
-        for (const row of rows) {
-            const bucket = timelineBucketFor(row.data.due, today, isTaskPending(row.data, today));
-            groups[bucket].push(row);
-        }
-        const labels: Record<TimelineBucket, [string, string]> = {
-            overdue: ["timelineOverdue", "已逾期"],
-            today: ["timelineToday", "今天"],
-            next7: ["timelineNext7", "未来 7 天"],
-            later: ["timelineLater", "更晚"],
-            finished: ["timelineFinished", "已结束"],
-            noDue: ["timelineNoDue", "无日期"],
-        };
-        const wrap = el("section", "thb-tl");
-        for (const key of TIMELINE_BUCKETS) {
-            const items = groups[key];
-            if (items.length === 0) {
-                continue;
-            }
-            const group = el("div", `thb-tl__group thb-tl__group--${key}`);
-            const head = el("div", "thb-tl__head");
-            const [labelKey, fallback] = labels[key];
-            head.append(
-                el("span", `thb-tl__dot thb-tl__dot--${key}`),
-                el("span", "thb-tl__label", t(labelKey, fallback)),
-                el("span", "thb-tl__count", fmt(t("weekDayCount", "{n} 项"), {n: items.length})),
-            );
-            const projectGroups = this.taskProjectGroups(items);
-            if (projectGroups) {
-                const cards = el("div", "thb-tl__cards thb-tl__cards--grouped");
-                for (const projectGroup of projectGroups) {
-                    const sub = el(
-                        "div",
-                        `thb-tl__pgroup${projectGroup.project ? ` is-color-${projectGroup.project.color}` : " is-ungrouped"}`,
-                    );
-                    sub.dataset.groupKey = projectGroup.key;
-                    const inner = el("div", "thb-tl__pcards");
-                    for (const row of projectGroup.rows) {
-                        this.appendTaskCard(inner, row);
-                    }
-                    sub.append(this.buildProjectGroupHead(projectGroup, true), inner);
-                    cards.append(sub);
-                }
-                group.append(head, cards);
-            } else {
-                const cards = el("div", "thb-tl__cards");
-                for (const row of items) {
-                    this.appendTaskCard(cards, row);
-                }
-                group.append(head, cards);
-            }
-            wrap.append(group);
-        }
-        return wrap;
-    }
-
-    private buildTaskTable(
-        rows: DashboardRow[],
-        groups: TaskProjectGroup<DashboardRow>[] | null = null,
-    ): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const wrap = el("div", "thb-tablewrap");
-        const table = el("table", "thb-ttable");
-        const thead = document.createElement("thead");
-        const headRow = document.createElement("tr");
-        const headers: {label: string; className?: string}[] = [
-            {label: "", className: "thb-ttable__th--check"},
-            {label: t("tableTask", "任务"), className: "thb-ttable__th--task"},
-            {label: t("statusLabel", "状态")},
-            {label: t("priorityLabel", "优先级")},
-            {label: t("dueLabel", "截止日期")},
-            {label: t("taskRemindTimeLabel", "提醒时间")},
-            {label: t("tableFromProject", "来自项目")},
-            {label: t("estimateLabel", "预计耗时")},
-            {label: t("tagsLabel", "标签")},
-            {label: t("tableSource", "所在文档")},
-        ];
-        for (const header of headers) {
-            const th = el("th", `thb-ttable__th${header.className ? ` ${header.className}` : ""}`, header.label);
-            if (header.className === "thb-ttable__th--check") {
-                th.textContent = "✓";
-            }
-            headRow.append(th);
-        }
-        thead.append(headRow);
-        table.append(thead);
-
-        const tbody = document.createElement("tbody");
-        type TableEntry = {type: "group"; group: TaskProjectGroup<DashboardRow>} | {type: "row"; row: DashboardRow};
-        const entries: TableEntry[] = [];
-        if (groups) {
-            for (const group of groups) {
-                entries.push({type: "group", group});
-                for (const row of group.rows) {
-                    entries.push({type: "row", row});
-                }
-            }
-        } else {
-            for (const row of rows) {
-                entries.push({type: "row", row});
-            }
-        }
-        for (const entry of entries) {
-            if (entry.type === "group") {
-                const groupRow = el("tr", "thb-ttable__grouprow");
-                groupRow.dataset.groupKey = entry.group.key;
-                const groupCell = document.createElement("td");
-                groupCell.className = "thb-ttable__groupcell";
-                groupCell.colSpan = headers.length;
-                groupCell.append(this.buildProjectGroupHead(entry.group, true));
-                groupRow.append(groupCell);
-                tbody.append(groupRow);
-                continue;
-            }
-            const row = entry.row;
-            const data = row.data;
-            const checked = isChecked(data, today);
-            const pending = isTaskPending(data, today);
-            const cancelled = isTaskCancelled(data);
-            const overdue = pending && Boolean(data.due) && (data.due as string) < today;
-            const tr = el("tr", `thb-ttable__row${checked ? " is-done" : ""}${cancelled ? " is-cancelled" : ""}${overdue ? " is-overdue" : ""}`);
-            tr.dataset.id = row.id;
-
-            const checkCell = el("td", "thb-ttable__cell thb-ttable__cell--check");
-            checkCell.append(this.checkButton(row, checked ? t("markUndone", "取消完成") : t("markDone", "标记完成"), cancelled && !checked));
-
-            const titleCell = el("td", "thb-ttable__cell thb-ttable__cell--task");
-            const title = el("button", "thb-ttable__title", data.title || t("unnamedTask", "未命名任务"));
-            title.type = "button";
-            title.dataset.action = "open";
-            title.dataset.id = row.id;
-            title.title = row.storage === "standalone"
-                ? this.t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
-                : this.t("openSource", "打开来源文档");
-            titleCell.append(title);
-
-            const statusCell = el("td", "thb-ttable__cell");
-            statusCell.append(this.buildStatusControl(row));
-
-            const priorityCell = el("td", "thb-ttable__cell");
-            priorityCell.append(this.buildPriorityControl(row));
-
-            const dueCell = el("td", "thb-ttable__cell");
-            dueCell.append(this.buildDueControl(row));
-
-            const remindCell = el("td", "thb-ttable__cell");
-            remindCell.append(this.buildRemindTimeControl(row));
-
-            const projectCell = el("td", "thb-ttable__cell thb-ttable__cell--project");
-            const parentProject = this.projectParentBadge(data);
-            if (parentProject) {
-                projectCell.append(parentProject);
-            } else {
-                projectCell.append(el("span", "thb-ttable__muted", "—"));
-            }
-
-            const estimateCell = el("td", "thb-ttable__cell thb-ttable__cell--muted");
-            estimateCell.textContent = data.estimate && data.estimate > 0 ? minutesText(data.estimate, t) : "—";
-
-            const tagsCell = el("td", "thb-ttable__cell thb-ttable__cell--tags");
-            tagsCell.textContent = data.tags && data.tags.length > 0 ? data.tags.map((tag) => `#${tag}`).join(" ") : "—";
-
-            const sourceCell = el("td", "thb-ttable__cell thb-ttable__cell--source");
-            sourceCell.append(this.sourceButton(row));
-
-            tr.append(checkCell, titleCell, statusCell, priorityCell, dueCell, remindCell, projectCell, estimateCell, tagsCell, sourceCell);
-            tbody.append(tr);
-        }
-        table.append(tbody);
-        wrap.append(table);
-        return wrap;
     }
 
     private onTaskDragStart(event: DragEvent): void {
