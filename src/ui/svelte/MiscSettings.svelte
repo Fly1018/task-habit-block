@@ -13,10 +13,16 @@ interface Props {
     backupAutoEnabled: boolean;
     backupLastAt: number;
     backupCount: number;
+    resetCounts: {
+        tasks: number;
+        habits: number;
+        projects: number;
+        docBlocks: number;
+    };
     t: TFunc;
 }
 
-let {noDoc, mode, docSearch, loadingDocs, docs, docsLoaded, selectedDocId, backupAutoEnabled, backupLastAt, backupCount, t}: Props = $props();
+let {noDoc, mode, docSearch, loadingDocs, docs, docsLoaded, selectedDocId, backupAutoEnabled, backupLastAt, backupCount, resetCounts, t}: Props = $props();
 
 const modes = $derived<[string, string][]>([
     ["inbox", t("quickAddTargetInbox", "收件箱")],
@@ -52,6 +58,11 @@ const backupStatusText = $derived.by(() => {
     const time = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     return fmt(t("backupStatusReady", "已保留 {count} 份备份 · 最近 {time}"), {count: backupCount, time});
 });
+
+const resetSummary = $derived(fmt(
+    t("resetDataSummary", "当前数据：{tasks} 个任务（其中 {doc} 个文档块）、{habits} 个习惯、{projects} 个项目"),
+    {tasks: resetCounts.tasks, doc: resetCounts.docBlocks, habits: resetCounts.habits, projects: resetCounts.projects},
+));
 </script>
 
 <div class="thb-settings-page thb-settings-misc">
@@ -154,6 +165,27 @@ const backupStatusText = $derived.by(() => {
 
         <div class="thb-settings-hint">
             {t("backupContainHint", "备份文件包含飞书 App Secret 等本机配置，请妥善保管；导入备份后会重置飞书同步记录，并按导入时的配置重新同步到飞书。")}
+        </div>
+    </section>
+
+    <section class="thb-settings-card thb-reset-card">
+        <div class="thb-settings-card__head">
+            <div class="thb-settings-card__title">♻️ {t("resetDataTitle", "重置数据")}</div>
+            <div class="thb-settings-card__desc">{t("resetDataDesc", "清空任务、习惯与项目数据，保留设置和备份")}</div>
+        </div>
+
+        <div class="thb-settings-status thb-reset-summary">
+            <span class="thb-settings-status__dot"></span>
+            <span>{resetSummary}</span>
+        </div>
+
+        <div class="thb-settings-card__actions">
+            <button class="thb-btn thb-btn--danger" type="button" data-action="reset-data-open">♻️ {t("resetDataButton", "重置任务与习惯数据")}</button>
+            <span class="thb-bot-test-status" data-role="reset-data-status"></span>
+        </div>
+
+        <div class="thb-settings-hint">
+            {t("resetDataHint", "会删除所有项目、任务和习惯（包括文档中的任务 / 习惯块），并清除今日重点、本地飞书同步记录与提醒状态。设置和备份保留，飞书端已创建的条目不会删除；重置前会自动保存一份本地备份（不含文档内任务块）。")}
         </div>
     </section>
 </div>

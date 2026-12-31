@@ -77,6 +77,7 @@ import {
 } from "./core/markdown";
 import {createData, extractPluginData, type ThData, type ThKind} from "./core/model";
 import {
+    clearStandaloneTasks,
     makeStandaloneId,
     normalizeStandaloneTasks,
     removeStandaloneTask,
@@ -420,6 +421,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
             backupExport: () => this.exportBackup(),
             backupImport: (json) => this.importBackup(json),
             backupRestoreLatest: () => this.restoreLatestBackup(),
+            resetData: () => this.resetTaskData(),
             getPomodoroState: () => this.pomodoro?.getState() ?? {
                 phase: "idle",
                 running: false,
@@ -1204,6 +1206,36 @@ export default class TaskHabitBlockPlugin extends Plugin {
         } finally {
             this.backupRunning = false;
         }
+    }
+
+    /** 清空项目、任务与习惯数据：文档任务/习惯块、本地任务、今日重点、飞书本地映射和提醒状态；保留设置与备份。 */
+    private async resetTaskData(): Promise<{tasks: number; habits: number; projects: number; docBlocks: number}> {
+        const {rows} = await this.fetchRows();
+        const tasks = rows.filter((row) => row.data.kind === "task").length;
+        const habits = rows.filter((row) => row.data.kind === "habit").length;
+        const projects = this.settings.projects.length;
+        const docRows = rows.filter((row) => row.storage === "doc");
+        // 重置前保留一份本地安全备份（设置 + 本地任务；文档里的任务块不在此备份中）
+        await this.createManualBackup();
+        for (const row of docRows) {
+            await this.deleteEntity(row);
+        }
+        const file = await this.loadStandaloneTaskFile();
+        await this.saveStandaloneTaskFile(clearStandaloneTasks(file));
+        await this.updateSettings({projects: [], focusIds: [], focusDate: undefined});
+        this.feishuState = {tasks: {}, events: {}, lastSyncAt: Date.now()};
+        await this.saveFeishuState();
+        try {
+            window.localStorage.removeItem(REMINDER_RUNTIME_STORAGE);
+            window.localStorage.removeItem(LEGACY_REMINDER_LOCAL_PREFIX + todayISO());
+        } catch {
+            // localStorage 不可用时不阻断重置
+        }
+        this.activeReminders = [];
+        this.renderReminderCenter();
+        this.reminderSnapshot = null;
+        this.refreshAllViews();
+        return {tasks, habits, projects, docBlocks: docRows.length};
     }
 
     private async writeEntity(row: DashboardRow, next: ThData): Promise<void> {

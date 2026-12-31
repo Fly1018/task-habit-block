@@ -32,6 +32,12 @@ interface SettingsPage {
         backupAutoEnabled: boolean;
         backupLastAt: number;
         backupCount: number;
+        resetCounts: {
+            tasks: number;
+            habits: number;
+            projects: number;
+            docBlocks: number;
+        };
     };
     feishu: FeishuFormValues;
     status: FeishuStatusValues;
@@ -98,6 +104,7 @@ const pages = $derived<[string, string][]>([
                         backupAutoEnabled={misc.backupAutoEnabled}
                         backupLastAt={misc.backupLastAt}
                         backupCount={misc.backupCount}
+                        resetCounts={misc.resetCounts}
                         t={t}
                     />
                 </section>

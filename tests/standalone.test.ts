@@ -3,6 +3,7 @@ import test from "node:test";
 import {createData} from "../src/core/model";
 import {normalizeQuickAddInput} from "../src/core/settings";
 import {
+    clearStandaloneTasks,
     makeStandaloneId,
     normalizeStandaloneTasks,
     removeStandaloneTask,
@@ -78,4 +79,18 @@ test("normalizeQuickAddInput keeps writeToDocument=false and ignores docId in th
     const inDoc = normalizeQuickAddInput({kind: "task", title: "写文档", docId: "doc-block"});
     assert.equal(inDoc?.docId, "doc-block");
     assert.equal(inDoc?.writeToDocument, undefined);
+});
+
+test("clearStandaloneTasks empties tasks but keeps ignored doc task ids", () => {
+    const today = "2026-12-29";
+    const file = normalizeStandaloneTasks({
+        version: 1,
+        tasks: [{id: "id-a", data: createData("task", "A", today, {})}],
+        ignoredDocTaskIds: ["doc-item-1", "doc-item-2"],
+    }, today);
+    const cleared = clearStandaloneTasks(file);
+    assert.equal(cleared.version, 1);
+    assert.deepEqual(cleared.tasks, []);
+    assert.deepEqual(cleared.ignoredDocTaskIds, ["doc-item-1", "doc-item-2"]);
+    assert.deepEqual(clearStandaloneTasks(normalizeStandaloneTasks(null, today)).ignoredDocTaskIds, undefined);
 });

@@ -18335,3 +18335,16 @@ button.thb-badge--dependency:hover {
         width: auto;
     }
 }
+
+/* ---------- 重置数据 ---------- */
+.thb-reset-card {
+    border-color: rgba(220, 38, 38, 0.22);
+}
+
+.thb-reset-card .thb-reset-summary {
+    margin-top: 2px;
+}
+
+.thb-reset-confirm__panel .thb-delete-confirm__text {
+    line-height: 1.65;
+}

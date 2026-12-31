@@ -152,3 +152,7 @@ export const removeStandaloneTask = (file: StandaloneTasksFile, id: string): Sta
     }
     return withDocSyncMeta(file, tasks);
 };
+
+/** 清空所有本地任务，但保留文档任务忽略列表，避免重置后旧的原生待办被重新收录。 */
+export const clearStandaloneTasks = (file: StandaloneTasksFile): StandaloneTasksFile =>
+    withDocSyncMeta(file, [], file.ignoredDocTaskIds);

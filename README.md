@@ -83,7 +83,7 @@ Click **⚙ Settings** in the top-right. All sections are in one scrollable wind
 | **Reminders** | Desktop reminder switch, daily summary time, lead days, per-task reminder time, quiet hours, notification permission check, send test notification. |
 | **Feishu Reminders** | Feishu app ID / App Secret, daily time, primary lead minutes, multi-stage reminder chips, sync scope, two-way task sync switch, sync now and clear. |
 | **Pomodoro** | Focus length, short break, long break, long-break interval, daily goal, auto-start next phase, sound and phase notifications. |
-| **Misc** | Default Quick Add location, document search, and data backup (daily auto backup, backup now, export / import and restore latest). |
+| **Misc** | Default Quick Add location, document search, data backup (daily auto backup, backup now, export / import and restore latest) and reset data. |
 
 The **Save Settings** button stays pinned at the bottom for Feishu reminder settings; desktop reminders, misc options, Pomodoro and the backup switch save automatically.
 
@@ -117,6 +117,14 @@ The plugin syncs through a Feishu custom app's identity:
 - **Restore latest**: restores the most recent auto / manual backup; a safety snapshot is saved before any import or restore.
 - Importing or restoring resets Feishu sync records and re-syncs with the imported settings. Task cards inside documents are covered by normal SiYuan document backups.
 - Backup files contain local settings such as the Feishu App Secret; keep them safe and do not share them with untrusted people.
+
+### Reset Data
+
+Use **Settings → Misc → Reset Data** to clear all projects, tasks and habits managed by the plugin:
+
+- Deletes all projects, tasks and habits (including task / habit blocks inside documents and local tasks), and clears Today's focus, reminder state and local Feishu sync records.
+- Keeps settings, view preferences and local backups, and does not delete tasks / events already created in Feishu.
+- A local safety backup (settings and local tasks only, without in-document blocks) is saved before resetting. Once confirmed, this action cannot be undone.
 
 ## Data & Privacy
 

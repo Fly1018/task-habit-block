@@ -211,6 +211,8 @@ export interface DashboardDeps {
     backupExport?: () => Promise<{filename: string; json: string}>;
     backupImport?: (json: string) => Promise<{autoEnabled: boolean; lastAt: number; count: number}>;
     backupRestoreLatest?: () => Promise<{autoEnabled: boolean; lastAt: number; count: number}>;
+    /** 清空项目、任务与习惯数据，保留设置与备份。 */
+    resetData?: () => Promise<{tasks: number; habits: number; projects: number; docBlocks: number}>;
     getPomodoroState: () => PomodoroState;
     startPomodoro: (task?: {
         id: string;
@@ -330,6 +332,12 @@ export class DashboardView {
         backupAutoEnabled: boolean;
         backupLastAt: number;
         backupCount: number;
+        resetCounts: {
+            tasks: number;
+            habits: number;
+            projects: number;
+            docBlocks: number;
+        };
     } | null = null;
     private quickPrefillDate: string | undefined;
     private quickEditRowId: string | undefined;
@@ -385,6 +393,11 @@ export class DashboardView {
     private deleteInstance: Record<string, any> | null = null;
     private bulkDeleteProps: {view: ConfirmDeleteView; rootClass: string; cancelAction: string; confirmAction: string} | null = null;
     private bulkDeleteInstance: Record<string, any> | null = null;
+    private resetDataProps: {view: ConfirmDeleteView; rootClass: string; cancelAction: string; confirmAction: string} | null = null;
+    private resetDataInstance: Record<string, any> | null = null;
+    private resetDataOpen = false;
+    private resetDataSubmitting = false;
+    private resetDataTargetCounts: {tasks: number; habits: number; projects: number; docBlocks: number} | null = null;
     private postponeInstance: Record<string, any> | null = null;
     private backfillInstance: Record<string, any> | null = null;
     private dependencyInstance: Record<string, any> | null = null;
@@ -763,6 +776,7 @@ export class DashboardView {
         if (!this.settingsOpen) {
             return;
         }
+        this.closeResetDataConfirm();
         this.settingsOpen = false;
         this.settingsJumpTarget = null;
         this.renderSettingsModal();
@@ -856,6 +870,7 @@ export class DashboardView {
             backupAutoEnabled: this.deps.getBackupStatus?.().autoEnabled ?? settings.backup?.autoEnabled !== false,
             backupLastAt: this.deps.getBackupStatus?.().lastAt ?? 0,
             backupCount: this.deps.getBackupStatus?.().count ?? 0,
+            resetCounts: this.resetDataCounts(),
         });
         this.settingsModalInstance = mount(SettingsModal, {
             target: this.container,
@@ -1445,6 +1460,15 @@ export class DashboardView {
             }
             case "backup-restore":
                 void this.restoreLatestBackup();
+                return;
+            case "reset-data-open":
+                this.openResetDataConfirm();
+                return;
+            case "reset-data-cancel":
+                this.closeResetDataConfirm();
+                return;
+            case "reset-data-confirm":
+                void this.confirmResetData();
                 return;
             case "quick-submit":
                 void this.submitQuickAdd();
@@ -2156,6 +2180,7 @@ export class DashboardView {
         this.delayedTimers.length = 0;
         this.closeDeleteConfirm();
         this.closeBulkDeleteConfirm();
+        this.closeResetDataConfirm();
         this.closePostponeCustom();
         this.closeBackfill();
         this.closeDependencyModal();
@@ -3861,6 +3886,26 @@ export class DashboardView {
         this.miscProps.backupAutoEnabled = backup?.autoEnabled ?? settings.backup?.autoEnabled !== false;
         this.miscProps.backupLastAt = backup?.lastAt ?? 0;
         this.miscProps.backupCount = backup?.count ?? 0;
+        this.miscProps.resetCounts = this.resetDataCounts();
+    }
+
+    private resetDataCounts(): {tasks: number; habits: number; projects: number; docBlocks: number} {
+        return {
+            tasks: this.rows.filter((row) => row.data.kind === "task").length,
+            habits: this.rows.filter((row) => row.data.kind === "habit").length,
+            projects: (this.deps.getSettings().projects ?? []).length,
+            docBlocks: this.rows.filter((row) => row.storage === "doc").length,
+        };
+    }
+
+    private setResetDataStatus(text: string, kind: "ok" | "error" | "" = ""): void {
+        const statusEl = this.container.querySelector<HTMLElement>('[data-role="reset-data-status"]');
+        if (!statusEl) {
+            return;
+        }
+        statusEl.textContent = text;
+        statusEl.classList.toggle("is-error", kind === "error");
+        statusEl.classList.toggle("is-ok", kind === "ok");
     }
 
     private async saveMiscSettings(patch: Partial<PluginSettings>): Promise<void> {
@@ -3977,6 +4022,93 @@ export class DashboardView {
     private applyBackupResult(message: string): void {
         this.syncMiscProps();
         showMessage(message, 3500, "info");
+    }
+
+    private openResetDataConfirm(): void {
+        this.resetDataTargetCounts = this.resetDataCounts();
+        this.resetDataOpen = true;
+        this.resetDataSubmitting = false;
+        this.setResetDataStatus("");
+        this.renderResetDataConfirm();
+    }
+
+    private closeResetDataConfirm(): void {
+        this.resetDataOpen = false;
+        this.resetDataSubmitting = false;
+        this.resetDataTargetCounts = null;
+        if (this.resetDataInstance) {
+            void unmount(this.resetDataInstance);
+            this.resetDataInstance = null;
+        }
+        this.resetDataProps = null;
+    }
+
+    private buildResetDataConfirmView(
+        counts: {tasks: number; habits: number; projects: number; docBlocks: number},
+        submitting: boolean,
+    ): ConfirmDeleteView {
+        const t = this.t;
+        return {
+            panelClass: "thb-reset-confirm__panel",
+            title: `♻️ ${t("resetDataConfirmTitle", "重置任务与习惯数据？")}`,
+            message: fmt(
+                t("resetDataConfirmBody", "将清空当前 {tasks} 个任务（其中 {doc} 个会删除思源文档里的任务块）、{habits} 个习惯和 {projects} 个项目，并清除今日重点、提醒状态与飞书本地同步记录。设置与备份会保留，飞书端已创建的条目不会删除。此操作不可撤销，确定继续吗？"),
+                {tasks: counts.tasks, doc: counts.docBlocks, habits: counts.habits, projects: counts.projects},
+            ),
+            closeTitle: t("close", "关闭"),
+            cancelLabel: t("cancel", "取消"),
+            confirmLabel: `♻️ ${t("resetDataConfirm", "确认重置数据")}`,
+            submitting,
+            submittingLabel: t("resetDataResetting", "正在重置…"),
+        };
+    }
+
+    private renderResetDataConfirm(): void {
+        if (!this.resetDataOpen || !this.resetDataTargetCounts) {
+            return;
+        }
+        const view = this.buildResetDataConfirmView(this.resetDataTargetCounts, this.resetDataSubmitting);
+        if (this.resetDataProps) {
+            this.resetDataProps.view = view;
+            return;
+        }
+        this.resetDataProps = createReactiveProps({
+            view,
+            rootClass: "thb-reset-data-confirm",
+            cancelAction: "reset-data-cancel",
+            confirmAction: "reset-data-confirm",
+        });
+        this.resetDataInstance = mount(ConfirmDeleteModal, {target: this.container, props: this.resetDataProps});
+    }
+
+    private async confirmResetData(): Promise<void> {
+        if (!this.resetDataOpen || this.resetDataSubmitting) {
+            return;
+        }
+        if (!this.deps.resetData) {
+            showMessage(this.t("resetDataUnavailable", "当前环境暂不支持重置数据"), 4000, "error");
+            return;
+        }
+        this.resetDataSubmitting = true;
+        this.renderResetDataConfirm();
+        try {
+            const result = await this.deps.resetData();
+            this.closeResetDataConfirm();
+            await this.refresh(false);
+            this.syncMiscProps();
+            const message = fmt(
+                this.t("resetDataDone", "已重置数据：清空 {tasks} 个任务、{habits} 个习惯、{projects} 个项目、{docBlocks} 个文档块"),
+                result,
+            );
+            this.setResetDataStatus(message, "ok");
+            showMessage(message, 3500, "info");
+        } catch (error) {
+            this.resetDataSubmitting = false;
+            this.renderResetDataConfirm();
+            const message = this.errorText(error, this.t("resetDataFailed", "重置数据失败"));
+            this.setResetDataStatus(message, "error");
+            showMessage(message, 5000, "error");
+        }
     }
 
     private renderQuickAddModal(): void {
