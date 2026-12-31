@@ -1,4 +1,5 @@
 import {showMessage} from "siyuan";
+import {mount, unmount} from "svelte";
 import {
     applyPatch,
     bumpHabitValue,
@@ -136,6 +137,8 @@ import {
     type OpenApiUiState,
 } from "./dashboardExt";
 import {ICON_REFRESH, ICON_TRASH, iconSpan} from "./icons";
+import DashboardHeader from "./svelte/DashboardHeader.svelte";
+import FooterHint from "./svelte/FooterHint.svelte";
 import {
     bestStreakText,
     dueText,
@@ -406,7 +409,9 @@ export class DashboardView {
     private reconcileTimer: number | null = null;
     private reconcileAttempts = 0;
 
-    private titleEl: HTMLElement | null = null;
+    private headerInstance: Record<string, any> | null = null;
+    private footerInstance: Record<string, any> | null = null;
+    private footerAnchor: Comment | null = null;
     private remindWrapEl: HTMLElement | null = null;
     private remindGearEl: HTMLButtonElement | null = null;
     /** v0.23 桌面提醒设置浮层（v0.26 起统一收进设置弹窗，保留字段兼容旧逻辑） */
@@ -517,33 +522,16 @@ export class DashboardView {
         this.container.replaceChildren();
         this.container.classList.add("thb-dash");
 
-        const head = el("header", "thb-dash__head");
-        this.titleEl = el("div", "thb-dash__title", `📋 ${t("dashboardTitle", "任务与习惯")}`);
-        const headActions = el("div", "thb-dash__head-actions");
-        const quickAddButton = el("button", "thb-dash__quick-add");
-        quickAddButton.type = "button";
-        quickAddButton.dataset.action = "quick-open";
-        quickAddButton.append(document.createTextNode(`＋ ${t("quickAddTitle", "快速新增")}`));
-        // v0.26：右上角专注快捷入口与统一设置齿轮
-        const focusButton = el("button", "thb-dash__focus-shortcut");
-        focusButton.type = "button";
-        focusButton.dataset.action = "focus-open";
-        focusButton.title = t("focusShortcutHint", "打开专注弹窗，开始番茄钟");
-        focusButton.setAttribute("aria-label", t("focusShortcutHint", "打开专注弹窗，开始番茄钟"));
-        focusButton.append(el("span", "thb-dash__focus-icon", "🍅"), el("span", "", t("focusShortcut", "专注")));
-        const refreshButton = el("button", "b3-button b3-button--outline thb-dash__refresh");
-        refreshButton.type = "button";
-        refreshButton.dataset.role = "refresh";
-        refreshButton.append(iconSpan(ICON_REFRESH), document.createTextNode(t("refresh", "刷新")));
-        const settingsButton = el("button", "thb-dash__settings");
-        settingsButton.type = "button";
-        settingsButton.dataset.action = "settings-open";
-        settingsButton.title = t("settingsTitle", "设置");
-        settingsButton.setAttribute("aria-label", t("settingsTitle", "设置"));
-        settingsButton.append(el("span", "thb-dash__settings-icon", "⚙"), el("span", "", t("settingsTitle", "设置")));
-        headActions.append(quickAddButton, focusButton, refreshButton, settingsButton);
-        head.append(this.titleEl, headActions);
-        this.container.append(head);
+        this.headerInstance = mount(DashboardHeader, {
+            target: this.container,
+            props: {
+                title: t("dashboardTitle", "任务与习惯"),
+                t,
+                onRefresh: () => {
+                    void this.refresh(true);
+                },
+            },
+        });
 
         this.summaryEl = el("section", "thb-dash__summary");
         this.container.append(this.summaryEl);
@@ -631,13 +619,13 @@ export class DashboardView {
         this.listEl.addEventListener("dragend", () => this.clearTaskDrag(), {signal: this.controller.signal});
 
         const hintText = t("newHint", "在文档里输入 /任务 或 /习惯 插入新块，或用右上角「快速新增」直接写入文档，回到面板即可看到汇总。");
-        const hint = el("footer", "thb-dash__hint");
-        hint.title = hintText;
-        const hintIcon = el("span", "thb-dash__hint-icon", "?");
-        hintIcon.setAttribute("aria-hidden", "true");
-        const hintTextEl = el("span", "thb-dash__hint-text", hintText);
-        hint.append(hintIcon, hintTextEl);
-        this.container.append(hint);
+        this.footerAnchor = document.createComment("thb-dashboard-footer");
+        this.container.append(this.footerAnchor);
+        this.footerInstance = mount(FooterHint, {
+            target: this.container,
+            anchor: this.footerAnchor,
+            props: {text: hintText},
+        });
 
         const {signal} = this.controller;
         this.container.addEventListener("click", (event) => this.onClick(event), {signal});
@@ -806,9 +794,6 @@ export class DashboardView {
         };
         this.container.addEventListener("scroll", closeVctlMenus, true);
         window.addEventListener("resize", closeVctlMenus, {signal});
-        refreshButton.addEventListener("click", () => {
-            void this.refresh(true);
-        }, {signal});
     }
 
     /** 构建 / 更新总览头部「桌面提醒」设置浮层（v0.23）。 */
@@ -2636,6 +2621,16 @@ export class DashboardView {
 
     destroy(): void {
         this.controller.abort();
+        if (this.headerInstance) {
+            void unmount(this.headerInstance);
+            this.headerInstance = null;
+        }
+        if (this.footerInstance) {
+            void unmount(this.footerInstance);
+            this.footerInstance = null;
+        }
+        this.footerAnchor?.remove();
+        this.footerAnchor = null;
         if (this.searchTimer !== null) {
             window.clearTimeout(this.searchTimer);
             this.searchTimer = null;
@@ -3345,9 +3340,6 @@ export class DashboardView {
         }
         if (this.truncated) {
             this.listEl.append(el("div", "thb-dash__warn", t("truncated", "仅显示前 5000 个自定义块")));
-        }
-        if (this.titleEl) {
-            this.titleEl.textContent = `📋 ${t("dashboardTitle", "任务与习惯")}`;
         }
         if (this.tab === "inbox" && (this.inboxFocusPending || captureFocused)) {
             this.inboxFocusPending = false;
