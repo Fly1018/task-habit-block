@@ -141,8 +141,9 @@ import KanbanView from "./svelte/KanbanView.svelte";
 import MatrixView from "./svelte/MatrixView.svelte";
 import TaskCard from "./svelte/TaskCard.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
+import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
-import {buildKanbanColumns, buildMatrixCells} from "./svelte/viewModels";
+import {buildKanbanColumns, buildMatrixCells, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     dueText,
@@ -3046,7 +3047,7 @@ export class DashboardView {
         } else if (view === "matrix") {
             this.appendMatrixView(container, list);
         } else if (view === "week") {
-            container.append(this.buildWeekView());
+            this.appendWeekView(container);
         } else if (list.length === 0 && view !== "timeline") {
             container.append(this.buildEmptyState(emptyText, showCreate));
         } else if (view === "table") {
@@ -4645,6 +4646,35 @@ export class DashboardView {
         this.rowInstances.push(instance);
     }
 
+    private appendWeekView(parent: HTMLElement): void {
+        const today = todayISO();
+        const data = this.weekViewData();
+        const model = buildWeekViewModel({
+            range: data.range,
+            buckets: data.buckets,
+            totalPending: data.totalPending,
+            totalMinutes: data.totalMinutes,
+            weekOffset: this.weekOffset,
+            showHabits: this.weekShowHabits,
+            expandedHabits: this.weekExpandedHabits,
+            expandedDone: this.weekExpandedDone,
+            today,
+            weekdayNames: weekdayNames(this.t),
+            t: this.t,
+        });
+        const instance = mount(WeekView, {
+            target: parent,
+            props: {
+                model,
+                projects: this.deps.getSettings().projects,
+                today,
+                busyIds: Array.from(this.busy),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
     private appendKanbanView(parent: HTMLElement, rows: DashboardRow[]): void {
         const columns = buildKanbanColumns(
             rows,
@@ -5278,191 +5308,6 @@ export class DashboardView {
         input.title = t("taskRemindTimeHint", "留空沿用默认提醒时间");
         input.setAttribute("aria-label", t("taskRemindTimeLabel", "提醒时间"));
         return input;
-    }
-
-    /** v0.24 周视图（原「周计划」升级）：与全部任务共用数据，按天 7 列投影。 */
-    private buildWeekView(): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = this.weekViewData();
-        const {range, buckets} = data;
-        const names = weekdayNames(t);
-        const wrap = el("section", "thb-wk");
-
-        const head = el("div", "thb-wk__head");
-        const nav = el("div", "thb-wk__nav");
-        const prev = el("button", "thb-wk__navbtn", "‹");
-        prev.type = "button";
-        prev.dataset.action = "week-prev";
-        prev.title = t("weekPrev", "上一周");
-        prev.setAttribute("aria-label", t("weekPrev", "上一周"));
-        const rangeLabel = el("span", "thb-wk__range", `${range.start.slice(5)} – ${range.end.slice(5)}`);
-        rangeLabel.title = `${range.start} ~ ${range.end}`;
-        const next = el("button", "thb-wk__navbtn", "›");
-        next.type = "button";
-        next.dataset.action = "week-next";
-        next.title = t("weekNext", "下一周");
-        next.setAttribute("aria-label", t("weekNext", "下一周"));
-        nav.append(prev, rangeLabel, next);
-        if (this.weekOffset !== 0) {
-            const back = el("button", "thb-wk__back", t("weekToday", "回到本周"));
-            back.type = "button";
-            back.dataset.action = "week-today";
-            nav.append(back);
-        }
-
-        const summary = el("div", "thb-wk__summary");
-        const pendingBadge = el(
-            "span",
-            "thb-wk__stat thb-wk__stat--pending",
-        );
-        pendingBadge.append(
-            el("span", "thb-wk__stat-dot"),
-            el("span", "thb-wk__stat-text", fmt(t("weekPending", "待办 {n}"), {n: String(data.totalPending)})),
-        );
-        const minutesBadge = el(
-            "span",
-            "thb-wk__stat thb-wk__stat--minutes",
-            `⏱ ${fmt(t("weekEstimate", "预计 {time}"), {time: minutesText(data.totalMinutes, t) || "0"})}`,
-        );
-        minutesBadge.title = t("weekEstimateTitle", "本周待办任务预计总耗时");
-        const habitsSwitch = el(
-            "button",
-            `thb-wk__switch${this.weekShowHabits ? " is-active" : ""}`,
-        );
-        habitsSwitch.type = "button";
-        habitsSwitch.dataset.action = "week-habits-global";
-        habitsSwitch.setAttribute("aria-pressed", this.weekShowHabits ? "true" : "false");
-        habitsSwitch.title = t("weekShowHabitsHint", "展开/收起各列全部习惯；关闭时仅显示紧凑胶囊，点击单日胶囊可展开当天习惯");
-        habitsSwitch.append(el("span", "thb-wk__switch-dot"), el("span", "thb-wk__switch-label", t("weekShowHabits", "显示习惯")));
-        summary.append(pendingBadge, minutesBadge, habitsSwitch);
-        head.append(nav, summary);
-        wrap.append(head);
-
-        const grid = el("div", "thb-wk__grid");
-        range.days.forEach((day, index) => {
-            const bucket = buckets.get(day) ?? {pending: [], done: [], habits: [], habitDone: 0, habitTotal: 0};
-            const isToday = day === today;
-            const isPast = day < today;
-            const col = el(
-                "div",
-                `thb-wk__col${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}`,
-            );
-            col.dataset.date = day;
-            const colHead = el("div", "thb-wk__colhead");
-            const dayTitle = el("div", "thb-wk__daytitle");
-            dayTitle.append(
-                el("span", "thb-wk__wd", names[index] ?? ""),
-                el("span", "thb-wk__date", day.slice(5)),
-            );
-            if (isToday) {
-                dayTitle.append(el("span", "thb-wk__today", t("weekTodayBadge", "今天")));
-            }
-            const add = el("button", "thb-wk__add", "+");
-            add.type = "button";
-            add.dataset.action = "week-add";
-            add.dataset.date = day;
-            add.title = fmt(t("weekAddOn", "在 {date} 新增任务"), {date: day});
-            add.setAttribute("aria-label", add.title);
-            colHead.append(dayTitle, add);
-            col.append(colHead);
-
-            const dayMinutes = bucket.pending.reduce((sum, row) => sum + (row.data.estimate && row.data.estimate > 0 ? row.data.estimate : 0), 0);
-            const colMeta = el("div", "thb-wk__colmeta");
-            colMeta.append(el(
-                "span",
-                "thb-wk__colcount",
-                fmt(t("weekDayCount", "{n} 项"), {n: String(bucket.pending.length)}),
-            ));
-            if (dayMinutes > 0) {
-                colMeta.append(el("span", "thb-wk__colminutes", `⏱ ${minutesText(dayMinutes, t)}`));
-            }
-            col.append(colMeta);
-
-            const body = el("div", "thb-wk__body");
-            for (const row of bucket.pending) {
-                this.appendTaskCard(body, row, {draggable: true, weekMode: true});
-            }
-
-            // 习惯：默认只显示紧凑胶囊「习惯 完成/总数」，点击展开单日；全局开关可一次展开所有列
-            const habitsVisible = bucket.habitTotal > 0 && (this.weekShowHabits || this.weekExpandedHabits.has(day));
-            if (bucket.habitTotal > 0) {
-                const pill = el(
-                    "button",
-                    `thb-wk__habits${habitsVisible ? " is-open" : ""}${bucket.habitDone >= bucket.habitTotal ? " is-all-done" : ""}`,
-                );
-                pill.type = "button";
-                pill.dataset.action = "week-habits-toggle";
-                pill.dataset.date = day;
-                pill.setAttribute("aria-expanded", habitsVisible ? "true" : "false");
-                pill.title = t("weekHabitsHint", "点击展开或收起当天习惯");
-                pill.append(
-                    el("span", "thb-wk__habits-icon", "🧘"),
-                    el("span", "thb-wk__habits-label", `${t("weekHabitsPill", "习惯")} ${bucket.habitDone}/${bucket.habitTotal}`),
-                    el("span", "thb-wk__habits-chev", "▾"),
-                );
-                body.append(pill);
-                if (habitsVisible) {
-                    const habitList = el("div", "thb-wk__habit-list");
-                    for (const item of bucket.habits) {
-                        const row = item.row;
-                        const className = `thb-wk__habit${item.checked ? " is-checked" : ""}`;
-                        if (isToday) {
-                            const button = el("button", className);
-                            button.type = "button";
-                            button.dataset.action = "toggle";
-                            button.dataset.id = row.id;
-                            button.title = item.checked ? t("uncheckToday", "取消今日打卡") : t("checkToday", "今日打卡");
-                            button.append(
-                                el("span", "thb-wk__habit-dot"),
-                                el("span", "thb-wk__habit-name", row.data.title || t("unnamedHabit", "未命名习惯")),
-                            );
-                            habitList.append(button);
-                        } else {
-                            const span = el("span", className);
-                            span.title = row.data.title || t("unnamedHabit", "未命名习惯");
-                            span.append(
-                                el("span", "thb-wk__habit-dot"),
-                                el("span", "thb-wk__habit-name", row.data.title || t("unnamedHabit", "未命名习惯")),
-                            );
-                            habitList.append(span);
-                        }
-                    }
-                    body.append(habitList);
-                }
-            }
-
-            // 已完成：默认折叠为「已完成 N 项」，点击展开，避免历史任务撑爆列
-            if (bucket.done.length > 0) {
-                const expanded = this.weekExpandedDone.has(day);
-                const toggle = el("button", `thb-wk__done-toggle${expanded ? " is-open" : ""}`);
-                toggle.type = "button";
-                toggle.dataset.action = "week-done-toggle";
-                toggle.dataset.date = day;
-                toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-                toggle.title = expanded ? t("weekDoneCollapse", "收起已完成任务") : t("weekDoneExpand", "展开已完成任务");
-                toggle.append(
-                    el("span", "thb-wk__done-chev", "▸"),
-                    el("span", "thb-wk__done-label", fmt(t("weekDoneCount", "已完成 {n} 项"), {n: String(bucket.done.length)})),
-                );
-                body.append(toggle);
-                if (expanded) {
-                    const doneList = el("div", "thb-wk__done-list");
-                    for (const row of bucket.done) {
-                        this.appendTaskCard(doneList, row, {draggable: !row.data.repeat, weekMode: true});
-                    }
-                    body.append(doneList);
-                }
-            }
-
-            if (bucket.pending.length === 0 && bucket.done.length === 0 && bucket.habitTotal === 0) {
-                body.append(el("div", "thb-wk__empty", t("weekDayEmpty", "暂无安排")));
-            }
-            col.append(body);
-            grid.append(col);
-        });
-        wrap.append(grid);
-        return wrap;
     }
 
     private restoreCalendarScroll(cal: HTMLElement): void {
