@@ -11,6 +11,7 @@ export interface FeishuFormValues {
     includeTasks: boolean;
     includeOverdue: boolean;
     includeHabits: boolean;
+    twoWaySync: boolean;
 }
 
 export interface FeishuStatusValues {
@@ -61,6 +62,7 @@ const switches = $derived([
     {field: "includeTasks", label: t("feishuIncludeTasks", "任务截止提醒"), desc: t("feishuIncludeTasksDesc", "今天及未来到期的待办任务 → 飞书任务"), checked: feishu.includeTasks},
     {field: "includeOverdue", label: t("feishuIncludeOverdue", "逾期任务提醒"), desc: t("feishuIncludeOverdueDesc", "已过期仍未完成的任务 → 飞书任务"), checked: feishu.includeOverdue},
     {field: "includeHabits", label: t("feishuIncludeHabits", "习惯打卡提醒"), desc: t("feishuIncludeHabitsDesc", "活跃习惯 → 飞书日程，每天重复提醒"), checked: feishu.includeHabits},
+    {field: "twoWaySync", label: t("feishuTwoWaySync", "任务双向同步"), desc: t("feishuTwoWaySyncDesc", "飞书里完成、改标题或改截止时间的任务会同步回本地；飞书端完成优先，其余冲突以本地修改为准。习惯日程保持单向提醒"), checked: feishu.twoWaySync !== false},
 ]);
 </script>
 

@@ -1,6 +1,6 @@
-import {isHabitPaused, isTaskPending} from "./actions";
-import type {ISODate} from "./date";
-import {normalizeRemindTime, type ThData} from "./model";
+import {isHabitPaused, isTaskPending, setTaskStatus, toggleCheck} from "./actions";
+import {isValidISO, type ISODate} from "./date";
+import {normalizeData, normalizeRemindTime, type ThData} from "./model";
 
 /** 飞书开放平台自建应用配置（v0.30）：任务写入飞书任务，习惯写入飞书日程。 */
 export interface FeishuSettings {
@@ -27,6 +27,8 @@ export interface FeishuSettings {
     includeOverdue: boolean;
     /** 同步活跃习惯到飞书日程（每日重复） */
     includeHabits: boolean;
+    /** 任务双向同步：飞书里的完成状态、标题、截止时间同步回本地（飞书端完成优先；其余冲突本地优先） */
+    twoWaySync: boolean;
     /** 接收提醒的飞书用户 open_id（应用身份调用通讯录接口后自动获取并缓存） */
     openId: string;
     authorizedAt?: number;
@@ -51,6 +53,7 @@ export const DEFAULT_FEISHU_SETTINGS: FeishuSettings = {
     includeTasks: true,
     includeOverdue: true,
     includeHabits: true,
+    twoWaySync: true,
     openId: "",
 };
 
@@ -128,6 +131,7 @@ export const normalizeFeishuSettings = (input: unknown): FeishuSettings => {
         includeTasks: raw.includeTasks !== false,
         includeOverdue: raw.includeOverdue !== false,
         includeHabits: raw.includeHabits !== false,
+        twoWaySync: raw.twoWaySync !== false,
         openId: typeof raw.openId === "string" ? raw.openId.trim().slice(0, 120) : "",
         ...(Number.isFinite(Number(raw.authorizedAt)) && Number(raw.authorizedAt) > 0
             ? {authorizedAt: Math.round(Number(raw.authorizedAt))}
@@ -615,15 +619,47 @@ export const feishuEventCreateBody = (plan: FeishuHabitEventPlan): Record<string
     };
 };
 
+export interface FeishuRemoteTaskSnapshot {
+    summary: string;
+    /** 毫秒时间戳；0 表示飞书端未设置截止时间 */
+    dueMs: number;
+    isAllDay: boolean;
+    /** 毫秒时间戳；0 表示未完成 */
+    completedAt: number;
+}
+
+export interface FeishuTaskSyncEntry {
+    guid: string;
+    signature: string;
+    /** 最近一次已知的飞书端任务状态，用于三方对比判断哪一端发生了变化 */
+    remote?: FeishuRemoteTaskSnapshot;
+}
+
 export interface FeishuSyncState {
     calendarId?: string;
-    tasks: Record<string, {guid: string; signature: string}>;
+    tasks: Record<string, FeishuTaskSyncEntry>;
     events: Record<string, {eventId: string; calendarId: string; signature: string}>;
     lastSyncAt?: number;
     lastError?: string;
 }
 
 export const emptyFeishuSyncState = (): FeishuSyncState => ({tasks: {}, events: {}});
+
+const normalizeRemoteTaskSnapshot = (input: unknown): FeishuRemoteTaskSnapshot | undefined => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return undefined;
+    }
+    const raw = input as Record<string, unknown>;
+    const summary = typeof raw.summary === "string" ? raw.summary.slice(0, 500) : "";
+    const dueMs = Number(raw.dueMs);
+    const completedAt = Number(raw.completedAt);
+    return {
+        summary,
+        dueMs: Number.isFinite(dueMs) && dueMs > 0 ? Math.round(dueMs) : 0,
+        isAllDay: raw.isAllDay === true,
+        completedAt: Number.isFinite(completedAt) && completedAt > 0 ? Math.round(completedAt) : 0,
+    };
+};
 
 export const normalizeFeishuSyncState = (input: unknown): FeishuSyncState => {
     const raw = input && typeof input === "object" && !Array.isArray(input)
@@ -637,7 +673,12 @@ export const normalizeFeishuSyncState = (input: unknown): FeishuSyncState => {
             }
             const item = value as Record<string, unknown>;
             if (typeof item.guid === "string" && item.guid) {
-                tasks[key] = {guid: item.guid, signature: typeof item.signature === "string" ? item.signature : ""};
+                const remote = normalizeRemoteTaskSnapshot(item.remote);
+                tasks[key] = {
+                    guid: item.guid,
+                    signature: typeof item.signature === "string" ? item.signature : "",
+                    ...(remote ? {remote} : {}),
+                };
             }
         }
     }
@@ -664,4 +705,158 @@ export const normalizeFeishuSyncState = (input: unknown): FeishuSyncState => {
         ...(Number.isFinite(Number(raw.lastSyncAt)) && Number(raw.lastSyncAt) > 0 ? {lastSyncAt: Math.round(Number(raw.lastSyncAt))} : {}),
         ...(typeof raw.lastError === "string" && raw.lastError ? {lastError: raw.lastError.slice(0, 500)} : {}),
     };
+};
+
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+export const localDateFromMs = (ms: number): ISODate => {
+    const date = new Date(ms);
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+};
+
+/** 解析飞书任务 v2 详情中的任务对象 */
+export const parseFeishuRemoteTask = (input: unknown): FeishuRemoteTaskSnapshot => {
+    const raw = input && typeof input === "object" && !Array.isArray(input)
+        ? input as Record<string, unknown>
+        : {};
+    const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
+    const due = raw.due && typeof raw.due === "object" && !Array.isArray(raw.due)
+        ? raw.due as Record<string, unknown>
+        : {};
+    const dueTimestamp = Number(due.timestamp);
+    const completed = Number(raw.completed_at);
+    return {
+        summary,
+        dueMs: Number.isFinite(dueTimestamp) && dueTimestamp > 0 ? Math.round(dueTimestamp) : 0,
+        isAllDay: due.is_all_day === true,
+        completedAt: Number.isFinite(completed) && completed > 0 ? Math.round(completed) : 0,
+    };
+};
+
+/** 判断飞书端任务自上次同步后是否有变化（完成状态 / 标题 / 截止时间） */
+export const feishuRemoteTasksDiffer = (previous: FeishuRemoteTaskSnapshot, next: FeishuRemoteTaskSnapshot): boolean =>
+    previous.summary !== next.summary
+    || previous.completedAt > 0 !== next.completedAt > 0
+    || previous.isAllDay !== next.isAllDay
+    || Math.abs(previous.dueMs - next.dueMs) > 60_000;
+
+/** 把飞书任务的截止时间转换成本地日期 / 提醒时间 */
+export const feishuDueToLocal = (
+    remote: Pick<FeishuRemoteTaskSnapshot, "dueMs" | "isAllDay">,
+): {due?: ISODate; remindTime?: string} => {
+    if (!Number.isFinite(remote.dueMs) || remote.dueMs <= 0) {
+        return {};
+    }
+    const date = new Date(remote.dueMs);
+    if (Number.isNaN(date.getTime())) {
+        return {};
+    }
+    const due = remote.isAllDay
+        ? `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
+        : localDateFromMs(remote.dueMs);
+    if (!isValidISO(due)) {
+        return {};
+    }
+    if (remote.isAllDay) {
+        return {due};
+    }
+    return {due, remindTime: normalizeRemindTime(`${pad2(date.getHours())}:${pad2(date.getMinutes())}`)};
+};
+
+/** 把飞书端未完成任务的标题 / 截止时间 / 提醒时间应用到本地任务（不处理完成状态） */
+export const applyFeishuRemoteTaskToLocal = (
+    data: ThData,
+    remote: FeishuRemoteTaskSnapshot,
+    today: ISODate,
+): {data: ThData; changed: boolean} => {
+    if (data.kind !== "task") {
+        return {data, changed: false};
+    }
+    const next: ThData = {...data};
+    let changed = false;
+    const summary = remote.summary.trim();
+    if (summary && summary !== data.title) {
+        next.title = summary;
+        changed = true;
+    }
+    const {due, remindTime} = feishuDueToLocal(remote);
+    if (due) {
+        if (next.due !== due) {
+            next.due = due;
+            changed = true;
+        }
+        const normalizedRemind = remindTime ? normalizeRemindTime(remindTime) : undefined;
+        if (normalizedRemind && next.remindTime !== normalizedRemind) {
+            next.remindTime = normalizedRemind;
+            changed = true;
+        }
+    } else if (next.due || next.remindTime) {
+        delete next.due;
+        delete next.remindTime;
+        changed = true;
+    }
+    if (!changed) {
+        return {data, changed: false};
+    }
+    return {data: normalizeData(next, "task", today), changed: true};
+};
+
+/** 把飞书端已完成状态应用到本地任务（一次性任务完成；重复任务记入完成日并推进下一次） */
+export const applyFeishuRemoteCompletion = (
+    data: ThData,
+    today: ISODate,
+    completedAtMs: number,
+): ThData => {
+    if (data.kind !== "task") {
+        return data;
+    }
+    const completedDay = Number.isFinite(completedAtMs) && completedAtMs > 0
+        ? localDateFromMs(completedAtMs)
+        : today;
+    if (data.repeat) {
+        if ((data.history ?? []).includes(completedDay)) {
+            return data;
+        }
+        return toggleCheck(data, completedDay);
+    }
+    if (data.status === "done" || data.status === "cancelled") {
+        return data;
+    }
+    return setTaskStatus(data, "done", completedDay);
+};
+
+/** 飞书任务内容更新请求体（保留任务 GUID 和已有提醒） */
+export const feishuTaskUpdateBody = (item: Pick<FeishuTaskPlan, "summary" | "description" | "dueMs">) => ({
+    task: {
+        summary: item.summary,
+        description: item.description,
+        due: {timestamp: String(Math.round(item.dueMs)), is_all_day: false},
+    },
+    update_fields: ["summary", "description", "due"],
+});
+
+/** 飞书任务完成 / 恢复未完成请求体 */
+export const feishuTaskCompleteBody = (completedAtMs: number, completed: boolean) => ({
+    task: {completed_at: completed ? String(Math.max(1, Math.round(completedAtMs))) : "0"},
+    update_fields: ["completed_at"],
+});
+
+/** 从已推送签名中读取提醒分钟数（兼容旧状态） */
+export const feishuSignatureReminder = (signature: string): number | null => {
+    try {
+        const parsed = JSON.parse(signature) as Record<string, unknown>;
+        const value = Number(parsed?.reminderMinutes);
+        return Number.isFinite(value) && value > 0 ? value : null;
+    } catch {
+        return null;
+    }
+};
+
+/** 本地一次性任务完成时用于写回飞书完成时间的毫秒时间戳 */
+export const feishuLocalDoneTimestamp = (doneAt: string | undefined, nowMs: number): number => {
+    if (doneAt && isValidISO(doneAt)) {
+        const [y, m, d] = doneAt.split("-").map(Number);
+        return new Date(y, m - 1, d, 12, 0, 0).getTime();
+    }
+    return nowMs;
 };

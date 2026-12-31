@@ -860,6 +860,7 @@ export class DashboardView {
                     includeTasks: feishu.includeTasks,
                     includeOverdue: feishu.includeOverdue,
                     includeHabits: feishu.includeHabits,
+                    twoWaySync: feishu.twoWaySync !== false,
                 },
                 status: {
                     authorized: Boolean(status.authorized),
@@ -4723,6 +4724,7 @@ export class DashboardView {
             includeTasks: field("includeTasks")?.checked ?? current.includeTasks,
             includeOverdue: field("includeOverdue")?.checked ?? current.includeOverdue,
             includeHabits: field("includeHabits")?.checked ?? current.includeHabits,
+            twoWaySync: field("twoWaySync")?.checked ?? current.twoWaySync,
         };
     }
 

@@ -10,7 +10,7 @@ A task and habit manager for SiYuan Note: put interactive task cards and habit c
 - **Habit cards**: daily / weekly / monthly / N-times-per-week / N-times-per-month schedules, streaks, heatmaps, pause, skip, and quantity habits (e.g. drink 2000 ml).
 - **Dashboard**: four main tabs — Today / Tasks / Habits / Review — with Inbox, seven task views, projects, reports and AI review.
 - **Focus timer**: Pomodoro with task binding or free focus; closing the dialog keeps the timer running and shows a mini capsule.
-- **Reminders & backup**: Feishu task / calendar reminders (habit events support multi-stage offsets such as 1 day, 1 hour and 15 minutes before), plus daily automatic local backups with export / import / restore.
+- **Reminders & backup**: Feishu task / calendar reminders with two-way task sync for titles, due times and completion (habit events stay one-way; habit events support multi-stage offsets such as 1 day, 1 hour and 15 minutes before), plus daily automatic local backups with export / import / restore.
 
 ## Quick Start
 
@@ -79,7 +79,7 @@ Click **⚙ Settings** in the top-right. All sections are in one scrollable wind
 | Section | Contents |
 | --- | --- |
 | **Reminders** | Desktop reminder switch, daily time, lead days, notification permission check, send test notification. |
-| **Feishu Reminders** | Feishu app ID / App Secret, daily time, primary lead minutes, multi-stage reminder chips, sync scope, sync now and clear. |
+| **Feishu Reminders** | Feishu app ID / App Secret, daily time, primary lead minutes, multi-stage reminder chips, sync scope, two-way task sync switch, sync now and clear. |
 | **Pomodoro** | Focus length, short break, long break, long-break interval, daily goal, auto-start next phase, sound and phase notifications. |
 | **Misc** | Default Quick Add location, document search, and data backup (daily auto backup, backup now, export / import and restore latest). |
 
@@ -101,7 +101,8 @@ Clicking a system notification opens the dashboard. If system notifications are 
 The plugin syncs through a Feishu custom app's identity:
 
 - Open tasks become Feishu Tasks and are reminded before their due time (Feishu Tasks supports only one reminder per task).
-- Active habits become daily recurring Feishu Calendar events; besides the primary lead time, you can stack extra offsets such as 1 day, 2 hours, 1 hour, 30 minutes, 15 minutes or 5 minutes before. Duplicate offsets are merged.
+- Tasks sync both ways: completing a task or changing its title / due time in Feishu pulls the change back locally; local edits update the same Feishu task in place (keeping its link and reminder). Feishu completion wins; other conflicts keep local edits. Only tasks created by this plugin are synced; tasks you create in Feishu are not imported.
+- Active habits become daily recurring Feishu Calendar events; besides the primary lead time, you can stack extra offsets such as 1 day, 2 hours, 1 hour, 30 minutes, 15 minutes or 5 minutes before. Duplicate offsets are merged. Habit events remain one-way reminders and Feishu event edits are not synced back.
 - See the project's Feishu setup guide for creating the app, permissions and contact data scope.
 
 ### Data Backup

@@ -17,6 +17,8 @@ import {
     type BackupStore,
 } from "./core/backup";
 import {
+    applyFeishuRemoteCompletion,
+    applyFeishuRemoteTaskToLocal,
     buildFeishuSyncPlan,
     emptyFeishuSyncState,
     extractFeishuOAuthCode,
@@ -24,17 +26,24 @@ import {
     feishuEventAttendeesBody,
     feishuEventCreateBody,
     feishuJsonData,
+    feishuLocalDoneTimestamp,
+    feishuRemoteTasksDiffer,
     feishuResponseError,
+    feishuSignatureReminder,
+    feishuTaskCompleteBody,
     feishuTaskCreateBody,
+    feishuTaskUpdateBody,
     feishuTenantTokenRequest,
     feishuTokenRequest,
     isValidFeishuAppId,
     isValidFeishuOpenId,
     normalizeFeishuSyncState,
+    parseFeishuRemoteTask,
     parseFeishuTenantTokenResponse,
     parseFeishuTokenResponse,
     shouldClearFeishuLocally,
     type FeishuHttpResult,
+    type FeishuRemoteTaskSnapshot,
     type FeishuSyncPlan,
     type FeishuSyncState,
 } from "./core/feishu";
@@ -2434,6 +2443,39 @@ export default class TaskHabitBlockPlugin extends Plugin {
         }
     }
 
+    private async fetchFeishuTask(accessToken: string, guid: string): Promise<FeishuRemoteTaskSnapshot | null> {
+        try {
+            const data = await this.feishuApi("GET", `/open-apis/task/v2/tasks/${encodeURIComponent(guid)}?user_id_type=open_id`, undefined, accessToken);
+            return parseFeishuRemoteTask(data.task);
+        } catch (error) {
+            if (this.isFeishuNotFound(error)) {
+                return null;
+            }
+            throw error;
+        }
+    }
+
+    private async patchFeishuTask(accessToken: string, guid: string, body: unknown): Promise<void> {
+        await this.feishuApi("PATCH", `/open-apis/task/v2/tasks/${encodeURIComponent(guid)}?user_id_type=open_id`, JSON.stringify(body), accessToken);
+    }
+
+    private async updateFeishuTask(accessToken: string, guid: string, item: FeishuSyncPlan["tasks"][number]): Promise<void> {
+        await this.patchFeishuTask(accessToken, guid, feishuTaskUpdateBody(item));
+    }
+
+    private async completeFeishuTask(accessToken: string, guid: string, completedAtMs: number): Promise<void> {
+        try {
+            await this.patchFeishuTask(accessToken, guid, feishuTaskCompleteBody(completedAtMs, true));
+        } catch (error) {
+            const err = error as {code?: number; msg?: string} | null;
+            // 飞书对已完成任务重复设置完成时间会返回该错误码，视为已达成目标
+            if (err?.code === 1470400 && /completed task/i.test(err.msg ?? "")) {
+                return;
+            }
+            throw error;
+        }
+    }
+
     private async createFeishuEvent(accessToken: string, calendarId: string, plan: FeishuSyncPlan["events"][number], openId: string): Promise<string> {
         const data = await this.feishuApi(
             "POST",
@@ -2476,17 +2518,113 @@ export default class TaskHabitBlockPlugin extends Plugin {
         }
     }
 
-    /** 对齐飞书任务/日程：只增删有差异的条目，未变化的不重复创建。 */
-    private async syncFeishuContent(accessToken: string, plan: FeishuSyncPlan, openId = this.settings.feishu.openId): Promise<void> {
+    /**
+     * 双向同步第一阶段：读取已映射飞书任务的最新状态。
+     * - 飞书端已完成：本地标记完成并移除映射（飞书端已完成任务保留）
+     * - 飞书端改了标题/截止时间且本地未改：拉回本地
+     * - 飞书端被删除：移除映射，本地保留（仍在待办的后续会重建远端任务）
+     * 返回可能已根据拉回结果重建的同步计划。
+     */
+    private async pullFeishuTaskChanges(
+        accessToken: string,
+        plan: FeishuSyncPlan,
+        rows: DashboardRow[],
+    ): Promise<FeishuSyncPlan> {
+        const state = this.feishuState;
+        const rowById = new Map(rows.map((row) => [row.id, row]));
+        const planByKey = new Map(plan.tasks.map((item) => [item.key, item]));
+        const today = todayISO();
+        let localTouched = false;
+        const pulledKeys = new Set<string>();
+
+        for (const [key, existing] of Object.entries({...state.tasks})) {
+            if (!key.startsWith("task:")) {
+                continue;
+            }
+            const row = rowById.get(key.slice("task:".length));
+            const remote = await this.fetchFeishuTask(accessToken, existing.guid);
+            if (!remote) {
+                delete state.tasks[key];
+                continue;
+            }
+            if (remote.completedAt > 0) {
+                if (row && row.data.kind === "task") {
+                    const next = applyFeishuRemoteCompletion(row.data, today, remote.completedAt);
+                    if (next !== row.data) {
+                        await this.writeEntity(row, next);
+                        localTouched = true;
+                    }
+                }
+                delete state.tasks[key];
+                // 本地可能刚被标记完成，必须重算计划，避免同一轮又把旧计划里的任务重建到飞书
+                pulledKeys.add(key);
+                continue;
+            }
+            const planItem = planByKey.get(key);
+            const localChanged = !planItem || existing.signature !== planItem.signature;
+            const remoteChanged = existing.remote
+                ? feishuRemoteTasksDiffer(existing.remote, remote)
+                : Boolean(planItem && (remote.summary !== planItem.summary || Math.abs(remote.dueMs - planItem.dueMs) > 60_000));
+            if (!localChanged && remoteChanged && row && row.data.kind === "task") {
+                const result = applyFeishuRemoteTaskToLocal(row.data, remote, today);
+                if (result.changed) {
+                    await this.writeEntity(row, result.data);
+                    localTouched = true;
+                    pulledKeys.add(key);
+                }
+                // 飞书端清空了截止时间：本地已随之清空，不再保留映射
+                if (remote.dueMs <= 0) {
+                    delete state.tasks[key];
+                    continue;
+                }
+            }
+            existing.remote = remote;
+        }
+
+        if (localTouched) {
+            this.refreshAllViews();
+        }
+        if (pulledKeys.size === 0) {
+            return plan;
+        }
+        // 拉回后的本地内容作为新基线：重算计划并更新签名，避免同一轮再把旧内容推回飞书
+        const {rows: freshRows} = await this.fetchRows();
+        const freshPlan = buildFeishuSyncPlan(freshRows, this.settings.feishu, today, this.settings.projects);
+        for (const item of freshPlan.tasks) {
+            const existing = state.tasks[item.key];
+            if (existing && pulledKeys.has(item.key)) {
+                existing.signature = item.signature;
+            }
+        }
+        return freshPlan;
+    }
+
+    /** 对齐飞书任务/日程：只增删改有差异的条目，未变化的不重复创建。 */
+    private async syncFeishuContent(
+        accessToken: string,
+        plan: FeishuSyncPlan,
+        openId = this.settings.feishu.openId,
+        rows: DashboardRow[] = [],
+        twoWaySync = false,
+    ): Promise<void> {
         const state = this.feishuState;
         const desiredTaskKeys = new Set(plan.tasks.map((item) => item.key));
         const desiredEventKeys = new Set(plan.events.map((item) => item.key));
+        const rowById = new Map(rows.map((row) => [row.id, row]));
+        const nowMs = Date.now();
 
         for (const [key, existing] of Object.entries({...state.tasks})) {
-            if (!desiredTaskKeys.has(key)) {
-                await this.deleteFeishuTask(accessToken, existing.guid);
-                delete state.tasks[key];
+            if (desiredTaskKeys.has(key)) {
+                continue;
             }
+            const row = rowById.get(key.slice("task:".length));
+            if (twoWaySync && row && row.data.kind === "task" && !row.data.repeat && taskStatus(row.data) === "done") {
+                // 本地完成一次性任务：把飞书任务标记完成并保留在飞书，而不是删除
+                await this.completeFeishuTask(accessToken, existing.guid, feishuLocalDoneTimestamp(row.data.doneAt, nowMs));
+            } else {
+                await this.deleteFeishuTask(accessToken, existing.guid);
+            }
+            delete state.tasks[key];
         }
         for (const [key, existing] of Object.entries({...state.events})) {
             if (!desiredEventKeys.has(key)) {
@@ -2501,11 +2639,34 @@ export default class TaskHabitBlockPlugin extends Plugin {
                 continue;
             }
             if (existing) {
+                const oldReminder = feishuSignatureReminder(existing.signature);
+                const newReminder = item.reminderMinutes && item.reminderMinutes > 0 ? item.reminderMinutes : null;
+                if (twoWaySync && oldReminder === newReminder) {
+                    // 仅内容变化（标题 / 描述 / 截止时间）：PATCH 保留 GUID 与提醒
+                    await this.updateFeishuTask(accessToken, existing.guid, item);
+                    existing.signature = item.signature;
+                    existing.remote = {
+                        summary: item.summary,
+                        dueMs: item.dueMs,
+                        isAllDay: false,
+                        completedAt: 0,
+                    };
+                    continue;
+                }
                 await this.deleteFeishuTask(accessToken, existing.guid);
                 delete state.tasks[item.key];
             }
             const guid = await this.createFeishuTask(accessToken, item, openId);
-            state.tasks[item.key] = {guid, signature: item.signature};
+            state.tasks[item.key] = {
+                guid,
+                signature: item.signature,
+                remote: {
+                    summary: item.summary,
+                    dueMs: item.dueMs,
+                    isAllDay: false,
+                    completedAt: 0,
+                },
+            };
         }
 
         if (plan.events.length > 0) {
@@ -2557,9 +2718,13 @@ export default class TaskHabitBlockPlugin extends Plugin {
                 await this.syncFeishuContent(accessToken, {tasks: [], events: []});
             } else {
                 const {rows} = await this.fetchRows();
-                const plan = buildFeishuSyncPlan(rows, feishu, todayISO(), this.settings.projects);
+                let plan = buildFeishuSyncPlan(rows, feishu, todayISO(), this.settings.projects);
+                const twoWaySync = feishu.twoWaySync !== false;
+                if (twoWaySync && Object.keys(this.feishuState.tasks).length > 0) {
+                    plan = await this.pullFeishuTaskChanges(accessToken, plan, rows);
+                }
                 const openId = plan.tasks.length > 0 || plan.events.length > 0 ? await this.ensureFeishuOpenId(accessToken) : feishu.openId;
-                await this.syncFeishuContent(accessToken, plan, openId);
+                await this.syncFeishuContent(accessToken, plan, openId, rows, twoWaySync);
             }
             this.feishuState.lastSyncAt = Date.now();
             delete this.feishuState.lastError;

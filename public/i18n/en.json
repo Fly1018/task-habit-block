@@ -1148,6 +1148,8 @@
   "feishuIncludeOverdueDesc": "Overdue unfinished tasks → Feishu Tasks",
   "feishuIncludeHabits": "Habit reminders",
   "feishuIncludeHabitsDesc": "Active habits → daily repeating Feishu Calendar events",
+  "feishuTwoWaySync": "Two-way task sync",
+  "feishuTwoWaySyncDesc": "Tasks completed, renamed, or rescheduled in Feishu sync back locally; remote completion wins, other conflicts keep local edits. Habit events stay one-way.",
   "feishuAuthTitle": "Authorize your Feishu account",
   "feishuAuthHint": "1. Open the authorization page and approve. 2. The browser redirects to the callback URL (a blank page is normal). Copy the full URL or the code parameter and paste it below.",
   "feishuOpenAuth": "1. Open Feishu authorization page",

@@ -1148,6 +1148,8 @@
   "feishuIncludeOverdueDesc": "已过期仍未完成的任务 → 飞书任务",
   "feishuIncludeHabits": "习惯打卡提醒",
   "feishuIncludeHabitsDesc": "活跃习惯 → 飞书日程，每天重复提醒",
+  "feishuTwoWaySync": "任务双向同步",
+  "feishuTwoWaySyncDesc": "飞书里完成、改标题或改截止时间的任务会同步回本地；飞书端完成优先，其余冲突以本地修改为准。习惯日程保持单向提醒",
   "feishuAuthTitle": "授权飞书账号",
   "feishuAuthHint": "① 点击打开飞书授权页面并同意授权；② 浏览器会跳转到回调地址（页面打不开是正常的），复制地址栏里的完整链接或 code 参数，粘贴到下方后完成授权。",
   "feishuOpenAuth": "① 打开飞书授权页面",
