@@ -1,4 +1,4 @@
-/** 全部为静态 SVG 片段（非用户输入），由 Svelte 模板通过 {@html} 渲染。 */
+/** 全部为静态 SVG 片段（非用户输入），由 Svelte 模板渲染。 */
 
 export const ICON_CHECK = `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3.2 8.6l3 3 6.6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -21,4 +21,3 @@ export const INBOX_SYMBOL = `<symbol id="iconTaskHabitInbox" viewBox="0 0 32 32"
 <path d="M6 18h5.6l1.7 3.2h5.4l1.7-3.2H26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M16 8v5.6M13.4 11.2L16 13.8l2.6-2.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </symbol>`;
-
