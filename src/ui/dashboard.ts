@@ -94,7 +94,6 @@ import {
     type DueFilter,
 } from "../core/weekPlan";
 import {
-    buildFocusModal,
     buildInsights,
     buildQuickAdd,
     buildToday,
@@ -106,6 +105,7 @@ import {
     repeatSelectLabel,
     reportToMarkdown,
     setPickerValue,
+    buildPomodoroStudio,
     updatePomodoroClock,
     type AIState,
     type ExtHost,
@@ -132,6 +132,7 @@ import TimelineView from "./svelte/TimelineView.svelte";
 import ViewBar from "./svelte/ViewBar.svelte";
 import AiView from "./svelte/AiView.svelte";
 import PomodoroSettings from "./svelte/PomodoroSettings.svelte";
+import FocusModal from "./svelte/FocusModal.svelte";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
@@ -362,6 +363,7 @@ export class DashboardView {
     private bulkDeleteInstance: Record<string, any> | null = null;
     private postponeInstance: Record<string, any> | null = null;
     private settingsExtraInstances: Record<string, any>[] = [];
+    private focusModalInstance: Record<string, any> | null = null;
     private headerInstance: Record<string, any> | null = null;
     private footerInstance: Record<string, any> | null = null;
     private footerAnchor: Comment | null = null;
@@ -783,16 +785,22 @@ export class DashboardView {
 
     private renderFocusModal(): void {
         const hadModal = Boolean(this.container.querySelector(".thb-focus-modal"));
+        if (this.focusModalInstance) {
+            void unmount(this.focusModalInstance);
+            this.focusModalInstance = null;
+        }
         this.container.querySelectorAll(".thb-focus-modal").forEach((node) => node.remove());
         if (!this.focusModalOpen || this.embed) {
             return;
         }
-        const modal = buildFocusModal(this.extHost());
-        if (hadModal) {
-            // 切换专注任务等弹窗内更新：同帧替换并关闭入场动画，避免整窗闪动
-            modal.classList.add("thb-focus-modal--instant");
-        }
-        this.container.append(modal);
+        this.focusModalInstance = mount(FocusModal, {
+            target: this.container,
+            props: {
+                t: this.t,
+                studio: buildPomodoroStudio(this.extHost()),
+                instant: hadModal,
+            },
+        });
     }
 
     private clearSettingsExtraInstances(): void {
@@ -2451,6 +2459,10 @@ export class DashboardView {
         this.closeBulkDeleteConfirm();
         this.closePostponeCustom();
         this.clearSettingsExtraInstances();
+        if (this.focusModalInstance) {
+            void unmount(this.focusModalInstance);
+            this.focusModalInstance = null;
+        }
         this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
     }

@@ -2648,7 +2648,7 @@ export const updatePomodoroClock = (root: ParentNode, state: PomodoroState, now:
     });
 };
 
-const buildPomodoroStudio = (host: ExtHost): HTMLElement => {
+export const buildPomodoroStudio = (host: ExtHost): HTMLElement => {
     const {t, today, rows, settings} = host;
     const state = host.pomodoroState;
     const pomo = settings.pomodoro;
@@ -2878,29 +2878,5 @@ const buildPomodoroStudio = (host: ExtHost): HTMLElement => {
 /* v0.26 专注弹窗：只保留深色专注面板，设置已迁移到统一设置弹窗 */
     updatePomodoroClock(studio, state, now);
     return studio;
-};
-
-export const buildFocusModal = (host: ExtHost): HTMLElement => {
-    const {t} = host;
-    const wrap = el("div", "thb-modal thb-focus-modal");
-    wrap.dataset.role = "focus-modal";
-    const panel = el("div", "thb-focus__panel");
-    const head = el("div", "thb-focus__head");
-    const titles = el("div", "thb-focus__titles");
-    titles.append(
-        el("div", "thb-focus__title", `🍅 ${t("focusModalTitle", "专注")}`),
-        el("div", "thb-focus__sub", t("focusModalSub", "关闭弹窗后计时继续，右下角迷你胶囊可随时暂停或重新打开")),
-    );
-    const close = el("button", "thb-focus__close", "×");
-    close.type = "button";
-    close.dataset.action = "focus-close";
-    close.title = t("focusClose", "关闭专注弹窗");
-    close.setAttribute("aria-label", t("focusClose", "关闭专注弹窗"));
-    head.append(titles, close);
-    const body = el("div", "thb-focus__body");
-    body.append(buildPomodoroStudio(host));
-    panel.append(head, body);
-    wrap.append(panel);
-    return wrap;
 };
 
