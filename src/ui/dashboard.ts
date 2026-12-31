@@ -130,6 +130,7 @@ import DashboardSummary from "./svelte/DashboardSummary.svelte";
 import DashboardTabs from "./svelte/DashboardTabs.svelte";
 import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
+import InboxView from "./svelte/InboxView.svelte";
 import KanbanView from "./svelte/KanbanView.svelte";
 import MatrixView from "./svelte/MatrixView.svelte";
 import ProjectDetail from "./svelte/ProjectDetail.svelte";
@@ -139,12 +140,12 @@ import TimelineView from "./svelte/TimelineView.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
+import {buildInboxViewModel} from "./svelte/inboxModels";
 import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     fmt,
-    shortDate,
     weekdayNames,
     type TFunc,
 } from "./labels";
@@ -2590,141 +2591,21 @@ export class DashboardView {
             .sort((a, b) => b.id.localeCompare(a.id));
     }
 
-    private buildInbox(rows: DashboardRow[]): HTMLElement {
-        const t = this.t;
+    private appendInbox(parent: HTMLElement, rows: DashboardRow[]): void {
         const today = todayISO();
-        const tomorrow = addDays(today, 1);
-        const wrap = el("div", "thb-inbox");
-
-        const capture = el("section", "thb-inbox__capture");
-        const head = el("div", "thb-inbox__head");
-        head.append(
-            el("div", "thb-inbox__eyebrow", t("inboxEyebrow", "INBOX · 先记下来，不急着分类")),
-            el("h3", "thb-inbox__title", t("inboxCaptureTitle", "想到什么，先丢进收件箱")),
-            el("p", "thb-inbox__sub", t("inboxCaptureSub", "不用填截止日期、优先级或标签；之后在这里安排日期或贴上标签，就会自动离开收件箱。")),
-        );
-        const bar = el("div", "thb-inbox__bar");
-        const input = document.createElement("input");
-        input.type = "text";
-        input.className = "b3-text-field thb-inbox__input";
-        input.dataset.role = "inbox-capture-input";
-        input.placeholder = t("inboxCapturePlaceholder", "记一条任务，回车收进收件箱…");
-        input.setAttribute("aria-label", t("inboxCapturePlaceholder", "记一条任务，回车收进收件箱…"));
-        input.maxLength = 200;
-        input.autocomplete = "off";
-        input.value = this.inboxDraft;
-        const submit = el("button", "thb-inbox__submit", t("inboxCaptureSubmit", "收进收件箱"));
-        submit.type = "button";
-        submit.dataset.action = "inbox-add";
-        submit.disabled = this.inboxSubmitting;
-        const noDocLabel = el("label", "thb-checkchip thb-inbox__nodoc");
-        noDocLabel.title = t("inboxNoWriteDocTitle", "勾选后，收进收件箱的任务只保存在插件数据里，不往思源文档插入块");
-        const noDocBox = document.createElement("input");
-        noDocBox.type = "checkbox";
-        noDocBox.dataset.role = "inbox-no-doc";
-        noDocBox.checked = this.inboxStandalone;
-        noDocLabel.append(noDocBox, document.createTextNode(t("inboxNoWriteDoc", "不写入文档")));
-        bar.append(input, noDocLabel, submit);
-        capture.append(head, bar);
-
-        const selected = this.deps.getSelectionText();
-        if (selected) {
-            const pick = el("div", "thb-inbox__selection");
-            const textWrap = el("div", "thb-inbox__selection-main");
-            textWrap.append(
-                el("span", "thb-inbox__selection-label", t("inboxRecentSelection", "最近从文档选中的文字")),
-                el("span", "thb-inbox__selection-text", selected),
-            );
-            const use = el("button", "thb-inbox__use", t("inboxFillSelection", "填入输入框"));
-            use.type = "button";
-            use.dataset.action = "inbox-use-selection";
-            pick.append(textWrap, use);
-            capture.append(pick);
-        }
-        capture.append(el("div", "thb-inbox__tip", `💡 ${t("inboxSelectionTip", "文档里的原生待办列表（- [ ]）会自动收录到这里；也可以在上方手动记一条。")}`));
-        wrap.append(capture);
-
-        if (rows.length === 0) {
-            const empty = el("div", "thb-inbox__empty");
-            empty.append(
-                el("div", "thb-inbox__empty-icon", "📥"),
-                el("div", "thb-inbox__empty-title", t("inboxEmptyTitle", "收件箱清空了 🎉")),
-                el("div", "thb-inbox__empty-sub", t("inboxEmptySub", "想到什么先记下来，之后再安排日期或贴上标签。")),
-            );
-            wrap.append(empty);
-            return wrap;
-        }
-
-        const header = el("div", "thb-inbox__list-head");
-        header.append(
-            el("span", "thb-inbox__count", fmt(t("inboxCount", "待整理 {n} 项"), {n: rows.length})),
-            el("span", "thb-inbox__hint", t("inboxItemHint", "安排日期或贴上标签后，任务会自动离开收件箱")),
-        );
-        const list = el("div", "thb-inbox__list");
-        const fragment = document.createDocumentFragment();
-        for (const row of rows) {
-            fragment.append(this.buildInboxRow(row, today, tomorrow));
-        }
-        list.append(fragment);
-        wrap.append(header, list);
-        return wrap;
-    }
-
-    private buildInboxRow(row: DashboardRow, today: string, tomorrow: string): HTMLElement {
-        const t = this.t;
-        const data = row.data;
-        const root = el("div", "thb-inbox__row");
-        root.append(this.checkButton(row, t("markDone", "标记完成")));
-
-        const main = el("div", "thb-inbox__main");
-        main.dataset.action = "open";
-        main.dataset.id = row.id;
-        main.title = row.storage === "standalone"
-            ? t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
-            : t("openSource", "打开来源文档");
-        main.append(el("div", "thb-inbox__name", data.title || t("unnamedTask", "未命名任务")));
-        const source = row.sourceName || t("sourceUnknown", "未知文档");
-        const created = data.created ? shortDate(data.created) : "";
-        const metaText = created
-            ? fmt(t("inboxMeta", "来自 {source} · 记录于 {date}"), {source, date: created})
-            : fmt(t("inboxFromSource", "来自 {source}"), {source});
-        main.append(el("div", "thb-inbox__meta", `📥 ${metaText}`));
-
-        const assign = el("div", "thb-inbox__assign");
-        const quickToday = el("button", "thb-inbox__chip", `📅 ${t("inboxDueToday", "今天")}`);
-        quickToday.type = "button";
-        quickToday.dataset.action = "inbox-due-today";
-        quickToday.dataset.id = row.id;
-        quickToday.title = `${t("inboxDueToday", "今天")} · ${today}`;
-        const quickTomorrow = el("button", "thb-inbox__chip", `⏭ ${t("inboxDueTomorrow", "明天")}`);
-        quickTomorrow.type = "button";
-        quickTomorrow.dataset.action = "inbox-due-tomorrow";
-        quickTomorrow.dataset.id = row.id;
-        quickTomorrow.title = `${t("inboxDueTomorrow", "明天")} · ${tomorrow}`;
-
-        const dateInput = document.createElement("input");
-        dateInput.type = "date";
-        dateInput.className = "b3-text-field thb-inbox__date";
-        dateInput.dataset.cardAction = "inbox-date";
-        dateInput.dataset.id = row.id;
-        dateInput.title = t("inboxDateLabel", "安排日期");
-        dateInput.setAttribute("aria-label", t("inboxDateLabel", "安排日期"));
-
-        const tagInput = document.createElement("input");
-        tagInput.type = "text";
-        tagInput.className = "b3-text-field thb-inbox__tags";
-        tagInput.dataset.role = "inbox-tags-input";
-        tagInput.dataset.cardAction = "inbox-tags";
-        tagInput.dataset.id = row.id;
-        tagInput.placeholder = t("inboxTagsPlaceholder", "＋ 项目 / 标签，回车确认");
-        tagInput.title = t("inboxTagsTitle", "给任务贴上项目 / 标签（多个用逗号隔开），回车整理出收件箱");
-        tagInput.setAttribute("aria-label", t("inboxTagsTitle", "给任务贴上项目 / 标签（多个用逗号隔开），回车整理出收件箱"));
-        tagInput.maxLength = 120;
-        tagInput.autocomplete = "off";
-
-        assign.append(quickToday, quickTomorrow, dateInput, tagInput);
-        root.append(main, assign);
-        return root;
+        const view = buildInboxViewModel({
+            rows,
+            today,
+            tomorrow: addDays(today, 1),
+            draft: this.inboxDraft,
+            submitting: this.inboxSubmitting,
+            standalone: this.inboxStandalone,
+            selectedText: this.deps.getSelectionText(),
+            busyIds: Array.from(this.busy),
+            t: this.t,
+        });
+        const instance = mount(InboxView, {target: parent, props: {view}});
+        this.rowInstances.push(instance);
     }
 
     private commitInboxTags(input: HTMLInputElement): void {
@@ -3196,7 +3077,7 @@ export class DashboardView {
         if (this.loading && !this.loaded) {
             this.listEl.append(el("div", "thb-dash__empty", t("loading", "正在加载…")));
         } else if (this.tab === "inbox") {
-            this.listEl.append(this.buildInbox(inbox));
+            this.appendInbox(this.listEl, inbox);
         } else if (this.tab === "today") {
             this.listEl.append(buildToday(this.extHost()));
         } else if (this.tab === "project") {
