@@ -2192,28 +2192,6 @@ export class DashboardView {
         if (!action) {
             return;
         }
-        if (action === "ai-period") {
-            const days = Number((target as HTMLSelectElement).value);
-            this.aiState.reviewPeriodDays = days === 30 || days === 90 ? days : 7;
-            return;
-        }
-        if (action === "bulk-postpone") {
-            const value = (target as HTMLSelectElement).value;
-            if (value === "custom") {
-                (target as HTMLSelectElement).value = "";
-                this.openPostponeCustom({bulk: true});
-            } else if (value === "day" || value === "week" || value === "month") {
-                void this.bulkPostpone(value as PostponeChoice);
-            }
-            return;
-        }
-        if (action === "bulk-priority") {
-            const value = Number((target as HTMLSelectElement).value);
-            if (value === 0 || value === 1 || value === 2 || value === 3) {
-                void this.bulkPriority(value as ThPriority);
-            }
-            return;
-        }
         const id = target.dataset.id ?? "";
         const row = this.rows.find((item) => item.id === id);
         if (!row) {
