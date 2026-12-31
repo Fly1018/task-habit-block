@@ -61,6 +61,7 @@ let priorityValue = $state(String(edit?.kind === "task" ? (edit.priority ?? 0) :
 let projectValue = $state(edit?.kind === "task" ? (edit.projectId ?? "") : "");
 let target = $state(edit?.kind === "habit" && edit.quantity ? String(edit.quantity.target) : "");
 let unit = $state(edit?.kind === "habit" ? (edit.quantity?.unit ?? "") : "");
+let quantityCandidates = $state<string[]>([]);
 let habitTags = $state(edit?.kind === "habit" ? (edit.tags ?? []).join(", ") : "");
 let openPicker = $state<string | null>(null);
 let pickerWrap: HTMLElement;
@@ -181,8 +182,12 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
     if (typeof result.target === "number" && Number.isFinite(result.target) && result.target > 0) {
         target = String(result.target);
     }
+    const candidates = result.units?.length ? [...result.units] : (result.unit ? [result.unit] : []);
+    quantityCandidates = candidates;
     if (result.unit) {
         unit = result.unit;
+    } else if (candidates.length > 0) {
+        unit = candidates[0];
     }
     if (result.cleanTitle) {
         title = result.cleanTitle;
@@ -229,6 +234,7 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                     data-qa-field="title"
                     placeholder={t("quickAddPlaceholder", "要做什么？")}
                     bind:value={title}
+                    oninput={() => { quantityCandidates = []; }}
                 />
             </label>
 
@@ -430,6 +436,22 @@ export function applyQuantityDetected(result: QuantityDetectionResult): void {
                     >✨ {t("smartQtyDetect", "智能识别单位")}</button>
                     <span class="thb-detect-status" data-qa-qty-status="1">{t("smartQtyHintShort", "试试输入：喝水 2000ml、看书 30 页")}</span>
                 </div>
+                {#if quantityCandidates.length > 1}
+                    <div class="thb-qty-candidates" data-qa-qty-candidates="1">
+                        <span class="thb-qty-candidates__label">{t("smartQtyCandidatesLabel", "可选单位")}</span>
+                        <div class="thb-qty-candidates__list" role="group" aria-label={t("smartQtyCandidatesLabel", "可选单位")}>
+                            {#each quantityCandidates as candidate (candidate)}
+                                <button
+                                    class={`thb-qty-chip${unit === candidate ? " is-active" : ""}`}
+                                    type="button"
+                                    aria-pressed={unit === candidate ? "true" : "false"}
+                                    data-qty-candidate={candidate}
+                                    onclick={() => { unit = candidate; }}
+                                >{candidate}</button>
+                            {/each}
+                        </div>
+                    </div>
+                {/if}
                 <div class="thb-form-grid">
                     <label class="thb-form-row">
                         <span class="thb-form-row__label">{t("qtyTarget", "目标")}</span>

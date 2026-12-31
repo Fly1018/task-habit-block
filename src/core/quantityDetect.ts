@@ -3,11 +3,13 @@
 export interface QuantityDetectionResult {
     /** 识别到的目标数量 */
     target?: number;
-    /** 识别到的单位（已规范化） */
+    /** 识别到的单位（已规范化；有多个候选时为默认第一个） */
     unit?: string;
+    /** 可选的单位候选（按推荐顺序去重） */
+    units?: string[];
     /** 去掉已识别「数量 + 单位」后的标题 */
     cleanTitle?: string;
-    /** quantity = 同时识别到数量和单位；unit = 仅根据关键词推断单位 */
+    /** quantity = 同时识别到数量和单位；unit = 仅根据关键词推断出一个或多个候选单位 */
     source: "quantity" | "unit" | "none";
 }
 
@@ -91,6 +93,7 @@ const UNIT_ALIASES: Array<[string, string]> = [
     ["页", "页"],
     ["个", "个"],
     ["次", "次"],
+    ["本", "本"],
     ["步", "步"],
     ["杯", "杯"],
     ["碗", "碗"],
@@ -137,22 +140,22 @@ const QUANTITY_PATTERN = new RegExp(
     "i",
 );
 
-/** 仅输入习惯名时，按常见关键词推断单位。规则按优先级排列。 */
-const KEYWORD_UNIT_RULES: Array<{unit: string; keywords: string[]}> = [
+/** 仅输入习惯名时，按常见关键词推断候选单位（第一个为默认推荐）。规则按优先级排列。 */
+const KEYWORD_UNIT_RULES: Array<{units: string[]; keywords: string[]}> = [
     {
-        unit: "ml",
+        units: ["ml", "杯", "次"],
         keywords: ["喝水", "饮水", "水量", "牛奶", "咖啡", "果汁", "饮料", "喝茶", "汤", "water", "drink", "coffee", "milk", "tea"],
     },
-    {unit: "页", keywords: ["看书", "阅读", "读书", "绘本", "看页", "读页", "read", "reading"]},
-    {unit: "字", keywords: ["练字", "写字", "抄写", "临摹", "handwriting"]},
+    {units: ["页", "分钟", "本"], keywords: ["看书", "阅读", "读书", "绘本", "看页", "读页", "read", "reading"]},
+    {units: ["字", "页", "分钟"], keywords: ["练字", "写字", "抄写", "临摹", "handwriting"]},
     {
-        unit: "个",
+        units: ["个", "组", "分钟"],
         keywords: ["单词", "单词量", "俯卧撑", "深蹲", "仰卧起坐", "开合跳", "卷腹", "跳绳", "vocabulary", "words", "push-up", "pushup", "squat", "sit-up"],
     },
-    {unit: "步", keywords: ["步数", "走路", "散步", "steps"]},
-    {unit: "公里", keywords: ["跑步", "慢跑", "晨跑", "夜跑", "快走", "健走", "骑行", "骑车", "游泳", "徒步", "running", "jogging", "cycling", "swimming", "hiking"]},
-    {unit: "分钟", keywords: ["冥想", "瑜伽", "拉伸", "平板支撑", "锻炼", "健身", "运动", "meditation", "yoga", "stretch", "plank", "workout", "exercise"]},
-    {unit: "小时", keywords: ["早睡", "睡眠", "午睡", "睡觉", "sleep"]},
+    {units: ["步", "公里", "分钟"], keywords: ["步数", "走路", "散步", "steps"]},
+    {units: ["公里", "分钟", "次"], keywords: ["跑步", "慢跑", "晨跑", "夜跑", "快走", "健走", "骑行", "骑车", "游泳", "徒步", "running", "jogging", "cycling", "swimming", "hiking"]},
+    {units: ["分钟", "次", "小时"], keywords: ["冥想", "瑜伽", "拉伸", "平板支撑", "锻炼", "健身", "运动", "meditation", "yoga", "stretch", "plank", "workout", "exercise"]},
+    {units: ["小时", "分钟"], keywords: ["早睡", "睡眠", "午睡", "睡觉", "sleep"]},
 ];
 
 const containsKeyword = (text: string, keyword: string): boolean => {
@@ -163,10 +166,36 @@ const containsKeyword = (text: string, keyword: string): boolean => {
     return text.includes(keyword);
 };
 
-const inferUnitFromKeywords = (text: string): string | undefined => {
+const inferUnitsFromKeywords = (text: string): string[] => {
+    const units: string[] = [];
     for (const rule of KEYWORD_UNIT_RULES) {
-        if (rule.keywords.some((keyword) => containsKeyword(text, keyword))) {
-            return rule.unit;
+        if (!rule.keywords.some((keyword) => containsKeyword(text, keyword))) {
+            continue;
+        }
+        for (const unit of rule.units) {
+            if (!units.includes(unit)) {
+                units.push(unit);
+            }
+        }
+        if (units.length >= 4) {
+            return units.slice(0, 4);
+        }
+    }
+    return units;
+};
+
+const STANDALONE_NUMBER_PATTERN = /(?<!第)(\d+(?:\.\d+)?)/g;
+
+/** 只有一个数字、还没写单位时（如「阅读 30」），提取目标数量且避开日期/时间/序数。 */
+const findStandaloneTarget = (text: string): {target: number; index: number; length: number} | undefined => {
+    for (const match of text.matchAll(STANDALONE_NUMBER_PATTERN)) {
+        const after = text.slice(match.index + match[0].length);
+        if (/^\s*(?:年|月|日|号|点|岁|周|星期|礼拜)/.test(after)) {
+            continue;
+        }
+        const target = parseNumberToken(match[1]);
+        if (target !== undefined) {
+            return {target, index: match.index, length: match[0].length};
         }
     }
     return undefined;
@@ -210,9 +239,20 @@ export const parseHabitQuantity = (raw: string): QuantityDetectionResult => {
             };
         }
     }
-    const inferred = inferUnitFromKeywords(text);
-    if (inferred) {
-        return {unit: inferred, source: "unit"};
+    const units = inferUnitsFromKeywords(text);
+    if (units.length > 0) {
+        const standalone = findStandaloneTarget(text);
+        if (standalone) {
+            const cleanTitle = cleanTitleAfterRemoval(text, standalone.index, standalone.index + standalone.length);
+            return {
+                target: standalone.target,
+                unit: units[0],
+                units,
+                ...(cleanTitle ? {cleanTitle} : {}),
+                source: "unit",
+            };
+        }
+        return {unit: units[0], units, source: "unit"};
     }
     return {source: "none"};
 };

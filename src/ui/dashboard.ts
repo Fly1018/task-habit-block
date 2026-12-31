@@ -3893,6 +3893,20 @@ export class DashboardView {
             return;
         }
         this.quickAddInstance?.applyQuantityDetected?.(result);
+        if (result.source === "unit") {
+            const units = result.units?.length ? result.units : (result.unit ? [result.unit] : []);
+            const unitText = units.join(" / ");
+            const summary = typeof result.target === "number" ? `${result.target} · ${unitText}` : unitText;
+            if (status) {
+                status.textContent = `✓ ${summary}`;
+                status.className = "thb-detect-status is-ok";
+            }
+            const message = typeof result.target === "number"
+                ? fmt(t("smartQtyCandidatesFound", "已识别数量 {target}，可选单位：{units}"), {target: result.target, units: unitText})
+                : fmt(t("smartQtyUnitsOnly", "已识别可选单位：{units}，请选择并填写目标"), {units: unitText});
+            showMessage(message, 3000, "info");
+            return;
+        }
         const parts: string[] = [];
         if (typeof result.target === "number" && result.unit) {
             parts.push(`${result.target} ${result.unit}`);
@@ -3907,10 +3921,7 @@ export class DashboardView {
             status.textContent = `✓ ${summary}`;
             status.className = "thb-detect-status is-ok";
         }
-        const message = result.source === "unit"
-            ? fmt(t("smartQtyUnitOnly", "已识别单位：{unit}，请填写目标"), {unit: result.unit ?? ""})
-            : fmt(t("smartQtyApplied", "已识别并填好：{value}"), {value: summary});
-        showMessage(message, 2600, "info");
+        showMessage(fmt(t("smartQtyApplied", "已识别并填好：{value}"), {value: summary}), 2600, "info");
     }
 
     private async loadMiscDocs(): Promise<void> {

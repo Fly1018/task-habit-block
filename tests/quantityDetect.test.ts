@@ -58,12 +58,54 @@ describe("习惯标题数量与单位识别", () => {
         assert.equal(water.unit, "ml");
         assert.equal(water.target, undefined);
         assert.equal(water.cleanTitle, undefined);
+        assert.deepEqual(water.units, ["ml", "杯", "次"]);
 
         assert.equal(parseHabitQuantity("看书").unit, "页");
         assert.equal(parseHabitQuantity("背单词").unit, "个");
         assert.equal(parseHabitQuantity("晨跑").unit, "公里");
         assert.equal(parseHabitQuantity("冥想").unit, "分钟");
         assert.equal(parseHabitQuantity("早睡").unit, "小时");
+    });
+
+    it("推断单位不只一个：阅读 → 页 / 分钟 / 本", () => {
+        const result = parseHabitQuantity("阅读");
+        assert.equal(result.source, "unit");
+        assert.equal(result.unit, "页");
+        assert.deepEqual(result.units, ["页", "分钟", "本"]);
+        assert.equal(result.target, undefined);
+        assert.equal(result.cleanTitle, undefined);
+    });
+
+    it("带数字但没写单位：阅读30 → 目标 30，候选 页 / 分钟 / 本", () => {
+        const result = parseHabitQuantity("阅读30");
+        assert.equal(result.source, "unit");
+        assert.equal(result.target, 30);
+        assert.equal(result.unit, "页");
+        assert.deepEqual(result.units, ["页", "分钟", "本"]);
+        assert.equal(result.cleanTitle, "阅读");
+    });
+
+    it("明确写出数量单位时保持精确识别，不混入其它候选", () => {
+        const pages = parseHabitQuantity("阅读5页");
+        assert.equal(pages.source, "quantity");
+        assert.equal(pages.target, 5);
+        assert.equal(pages.unit, "页");
+        assert.equal(pages.cleanTitle, "阅读");
+        assert.equal(pages.units, undefined);
+
+        const minutes = parseHabitQuantity("阅读30分钟");
+        assert.equal(minutes.source, "quantity");
+        assert.equal(minutes.target, 30);
+        assert.equal(minutes.unit, "分钟");
+        assert.equal(minutes.cleanTitle, "阅读");
+    });
+
+    it("避开时间/日期/序数中的数字：每天8点阅读", () => {
+        const result = parseHabitQuantity("每天8点阅读");
+        assert.equal(result.source, "unit");
+        assert.equal(result.target, undefined);
+        assert.equal(result.cleanTitle, undefined);
+        assert.deepEqual(result.units, ["页", "分钟", "本"]);
     });
 
     it("无法识别时返回 none", () => {

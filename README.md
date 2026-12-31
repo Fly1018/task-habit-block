@@ -53,7 +53,7 @@ Top-right shortcuts:
 - **One-click check-in**: tap the circle to check in or undo. A missed day does not break the streak by itself.
 - **Skip & pause**: skip today or pause for a while; skipped and paused days do not count as missed.
 - **Backfill**: click **🩹 Backfill** on a habit row or habit card to check in a past scheduled, unchecked day. The modal and card show recent backfillable dates as one-click chips. Quantity habits fill to the daily target, and the action is recorded in history. Paused days, already checked days, and unscheduled days are rejected. Habit rows show a “N missed this week” badge, and weekly dots distinguish done, missed, scheduled, skipped and paused days.
-- **Quantity habits**: set a target and unit (e.g. `2000 ml`, `30 pages`), then use − / + to record progress. Reaching the target checks in automatically. In **Quick Add → Habit**, enter a title such as `drink water 2000ml` or `read 30 pages` and click **✨ Smart unit detection** to fill the target and unit and tidy the title; names like `drink water` or `reading` also infer the unit from keywords.
+- **Quantity habits**: set a target and unit (e.g. `2000 ml`, `30 pages`), then use − / + to record progress. Reaching the target checks in automatically. In **Quick Add → Habit**, enter a title such as `drink water 2000ml` or `read 30 pages` and click **✨ Smart unit detection** to fill the target and unit and tidy the title; names like `reading` or `drink water` offer multiple unit options (e.g. reading: pages / minutes / books) as one-click chips, and `阅读30` also extracts the target 30 before you pick the unit.
 - **Stats & history**: streak, best streak, monthly completion, weekly dots, 12-week heatmap and recent activity history.
 
 ### Views, Filters & Projects
