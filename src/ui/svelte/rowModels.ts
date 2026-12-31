@@ -289,6 +289,169 @@ export function buildTaskRowView(
     };
 }
 
+export interface ControlItemView {
+    value: string;
+    label: string;
+    active: boolean;
+}
+
+export interface TaskCardView {
+    rootClass: string;
+    draggable: boolean;
+    data: ThData;
+    busy: boolean;
+    checked: boolean;
+    cancelled: boolean;
+    checkTitle: string;
+    checkDisabled: boolean;
+    mainTitle: string;
+    mainHint: string;
+    badges: BadgeView[];
+    projectBadge: BadgeView | null;
+    showStatusMenu: boolean;
+    statusStaticText: string;
+    statusMenuClass: string;
+    statusLabel: string;
+    statusSummaryTitle: string;
+    statusItems: ControlItemView[];
+    priorityMenuClass: string;
+    priorityLabel: string;
+    prioritySummaryTitle: string;
+    priorityItems: ControlItemView[];
+    dueClass: string;
+    dueValue: string;
+    dueLabel: string;
+    dueHint: string;
+    remindClass: string;
+    remindValue: string;
+    remindHint: string;
+    remindLabel: string;
+    showFocus: boolean;
+    focusLabel: string;
+    focusTitle: string;
+    deleteTitle: string;
+}
+
+export function buildTaskCardView(
+    row: RowLike,
+    today: ISODate,
+    busy: boolean,
+    project: ThProject | null,
+    draggable: boolean,
+    weekMode: boolean,
+    t: TFunc,
+): TaskCardView {
+    const data = row.data;
+    const checked = isChecked(data, today);
+    const pending = isTaskPending(data, today);
+    const cancelled = isTaskCancelled(data);
+    const overdue = pending && Boolean(data.due) && (data.due as string) < today;
+    const status = taskStatus(data);
+    const canDrag = draggable && !data.repeat;
+
+    const badges: BadgeView[] = [];
+    if (data.estimate && data.estimate > 0) {
+        badges.push(makeBadge("thb-badge--estimate", `⏱ ${minutesText(data.estimate, t)}`));
+    }
+    if ((data.pomodoros && data.pomodoros > 0) || data.pomodoroPlan) {
+        const done = data.pomodoros ?? 0;
+        const plan = data.pomodoroPlan;
+        badges.push(makeBadge(
+            "thb-badge--pomodoro",
+            plan ? `🍅 ${done}/${plan}` : `🍅 ${done}`,
+            t("pomodoroBadgeTitle", "番茄专注"),
+        ));
+    }
+    const tags = data.tags ?? [];
+    for (const tag of tags.slice(0, 2)) {
+        badges.push(makeBadge("thb-badge--tag", `#${tag}`));
+    }
+    if (tags.length > 2) {
+        badges.push(makeBadge("thb-badge--tag", `+${tags.length - 2}`));
+    }
+    const progress = subtaskProgress(data);
+    if (progress.total > 0) {
+        badges.push(makeBadge("thb-badge--progress", `☑ ${fmt(t("subtaskProgress", "{done}/{total}"), {...progress})}`));
+    }
+    const overdueSubtasks = pending && !checked ? subtaskOverdueCount(data, today) : 0;
+    if (overdueSubtasks > 0) {
+        badges.push(makeBadge(
+            "thb-badge--subtask-overdue",
+            `⚠ ${fmt(t("subtaskOverdueBadge", "{n} 项子任务逾期"), {n: overdueSubtasks})}`,
+            t("subtaskOverdueTitle", "有子任务已超过各自的截止日期"),
+        ));
+    }
+
+    const currentPriority = data.priority ?? 0;
+    const priorities = [0, 1, 2, 3] as const;
+    let dueClass = "b3-text-field thb-vctl thb-vctl--due";
+    if (data.due) {
+        if (pending && data.due < today) {
+            dueClass += " is-overdue";
+        } else if (pending && data.due === today) {
+            dueClass += " is-today";
+        } else if (!pending || cancelled) {
+            dueClass += " is-muted";
+        }
+    }
+    if (weekMode) {
+        dueClass += " thb-wk__hoverdue";
+    }
+    const customMinutes = data.pomodoroFocusMinutes;
+    return {
+        rootClass: `thb-tcard${weekMode ? " thb-wkcard" : ""}${checked ? " is-done" : ""}${cancelled ? " is-cancelled" : ""}${overdue ? " is-overdue" : ""}${canDrag ? " is-draggable" : ""}`,
+        draggable: canDrag,
+        data,
+        busy,
+        checked,
+        cancelled,
+        checkTitle: checked ? t("markUndone", "取消完成") : t("markDone", "标记完成"),
+        checkDisabled: cancelled && !checked,
+        mainTitle: data.title || t("unnamedTask", "未命名任务"),
+        mainHint: mainHint(row, t),
+        badges,
+        projectBadge: project
+            ? {
+                className: `thb-badge thb-badge--project thb-badge--parent is-color-${project.color} is-compact`,
+                text: `↳ ${t("fromProject", "来自项目")} · ${project.title}`,
+                title: fmt(t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: project.title}),
+            }
+            : null,
+        showStatusMenu: !data.repeat,
+        statusStaticText: data.repeat ? `🔁 ${repeatText(data.repeat, t)}` : "",
+        statusMenuClass: `thb-statusmenu thb-vctlmenu thb-statusmenu--${status}`,
+        statusLabel: statusText(status, t),
+        statusSummaryTitle: t("statusLabel", "状态"),
+        statusItems: STATUSES.map((item) => ({
+            value: item,
+            label: statusText(item, t),
+            active: item === status,
+        })),
+        priorityMenuClass: `thb-statusmenu thb-vctlmenu thb-prioritymenu thb-prioritymenu--p${currentPriority}`,
+        priorityLabel: priorityText(currentPriority, t),
+        prioritySummaryTitle: t("priorityLabel", "优先级"),
+        priorityItems: priorities.map((value) => ({
+            value: String(value),
+            label: priorityText(value, t),
+            active: value === currentPriority,
+        })),
+        dueClass,
+        dueValue: data.due ?? "",
+        dueLabel: t("dueLabel", "截止日期"),
+        dueHint: t("dueLabel", "截止日期"),
+        remindClass: "b3-text-field thb-vctl thb-vctl--remind",
+        remindValue: data.remindTime ?? "",
+        remindHint: t("taskRemindTimeHint", "留空沿用默认提醒时间"),
+        remindLabel: t("taskRemindTimeLabel", "提醒时间"),
+        showFocus: pending,
+        focusLabel: customMinutes ? `🍅 ${customMinutes}′` : "🍅",
+        focusTitle: customMinutes
+            ? fmt(t("pomodoroFocusHintCustom", "用番茄钟专注这个任务（单次 {n} 分钟）"), {n: customMinutes})
+            : t("pomodoroFocusHint", "用番茄钟专注这个任务"),
+        deleteTitle: t("deleteRowAriaTask", "删除任务"),
+    };
+}
+
 export function buildHabitRowView(
     row: RowLike,
     today: ISODate,

@@ -13,8 +13,6 @@ import {
     postponeTask,
     setTaskStatus,
     skipCurrent,
-    subtaskOverdueCount,
-    subtaskProgress,
     taskStatus,
     toggleCheck,
     togglePause,
@@ -132,7 +130,7 @@ import {
     type IcsUiState,
     type OpenApiUiState,
 } from "./dashboardExt";
-import {ICON_REFRESH, ICON_TRASH, iconSpan} from "./icons";
+import {ICON_REFRESH, iconSpan} from "./icons";
 import BulkBar from "./svelte/BulkBar.svelte";
 import DashboardFilters from "./svelte/DashboardFilters.svelte";
 import DashboardHeader from "./svelte/DashboardHeader.svelte";
@@ -141,6 +139,7 @@ import DashboardSummary from "./svelte/DashboardSummary.svelte";
 import DashboardTabs from "./svelte/DashboardTabs.svelte";
 import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
+import TaskCard from "./svelte/TaskCard.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
@@ -4598,6 +4597,23 @@ export class DashboardView {
         }
     }
 
+    private appendTaskCard(parent: HTMLElement, row: DashboardRow, options: {draggable?: boolean; weekMode?: boolean} = {}): void {
+        const project = taskProject(row.data, this.deps.getSettings().projects) ?? null;
+        const instance = mount(TaskCard, {
+            target: parent,
+            props: {
+                row,
+                today: todayISO(),
+                busy: this.busy.has(row.id),
+                project,
+                draggable: Boolean(options.draggable),
+                weekMode: Boolean(options.weekMode),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
     private appendTaskRow(parent: HTMLElement, row: DashboardRow, options: {hideProject?: boolean} = {}): void {
         const project = taskProject(row.data, this.deps.getSettings().projects) ?? null;
         const instance = mount(TaskRow, {
@@ -5223,130 +5239,6 @@ export class DashboardView {
         return input;
     }
 
-    private buildFocusButton(row: DashboardRow): HTMLButtonElement | null {
-        const t = this.t;
-        const today = todayISO();
-        if (!isTaskPending(row.data, today)) {
-            return null;
-        }
-        const customMinutes = row.data.pomodoroFocusMinutes;
-        const focus = el("button", "thb-vfocus", customMinutes ? `🍅 ${customMinutes}′` : "🍅");
-        focus.type = "button";
-        focus.dataset.action = "pomodoro-focus";
-        focus.dataset.id = row.id;
-        focus.title = customMinutes
-            ? fmt(t("pomodoroFocusHintCustom", "用番茄钟专注这个任务（单次 {n} 分钟）"), {n: customMinutes})
-            : t("pomodoroFocusHint", "用番茄钟专注这个任务");
-        focus.setAttribute("aria-label", focus.title);
-        return focus;
-    }
-
-    /** 各视图共用的行内属性编辑条：状态、优先级、截止日期、番茄钟。 */
-    private buildTaskEditBar(row: DashboardRow, options: {hideDue?: boolean} = {}): HTMLElement {
-        const bar = el("div", "thb-tedit");
-        bar.append(this.buildStatusControl(row), this.buildPriorityControl(row));
-        const due = this.buildDueControl(row);
-        if (options.hideDue) {
-            // v0.24 周视图：日期框默认隐藏，仅在卡片 hover / 聚焦时出现；跨列拖拽即可改期
-            due.classList.add("thb-wk__hoverdue");
-            due.tabIndex = -1;
-        }
-        bar.append(due);
-        bar.append(this.buildRemindTimeControl(row));
-        const focus = this.buildFocusButton(row);
-        if (focus) {
-            bar.append(focus);
-        }
-        const del = el("button", "thb-quick-btn thb-quick-btn--danger thb-quick-btn--icon thb-delete-icon");
-        del.type = "button";
-        del.dataset.action = "delete-row-open";
-        del.dataset.id = row.id;
-        del.title = this.t("deleteRowAriaTask", "删除任务");
-        del.setAttribute("aria-label", this.t("deleteRowAriaTask", "删除任务"));
-        del.innerHTML = ICON_TRASH;
-        bar.append(del);
-        return bar;
-    }
-
-    private buildTaskBadges(row: DashboardRow, compact = false): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = row.data;
-        const checked = isChecked(data, today);
-        const pending = isTaskPending(data, today);
-        const meta = el("div", "thb-tcard__badges");
-        const parentProject = this.projectParentBadge(data, {compact});
-        if (parentProject) {
-            meta.append(parentProject);
-        }
-        // v0.22：截止日期、重复规则、优先级已由下方可编辑控件承载，卡片不再重复展示只读徽标。
-        if (data.estimate && data.estimate > 0) {
-            meta.append(badge("thb-badge--estimate", `⏱ ${minutesText(data.estimate, t)}`));
-        }
-        if ((data.pomodoros && data.pomodoros > 0) || data.pomodoroPlan) {
-            const done = data.pomodoros ?? 0;
-            const plan = data.pomodoroPlan;
-            meta.append(badge("thb-badge--pomodoro", plan ? `🍅 ${done}/${plan}` : `🍅 ${done}`, t("pomodoroBadgeTitle", "番茄专注")));
-        }
-        const tags = data.tags ?? [];
-        const shownTags = compact ? tags.slice(0, 2) : tags;
-        for (const tag of shownTags) {
-            meta.append(badge("thb-badge--tag", `#${tag}`));
-        }
-        if (tags.length > shownTags.length) {
-            meta.append(badge("thb-badge--tag", `+${tags.length - shownTags.length}`));
-        }
-        const progress = subtaskProgress(data);
-        if (progress.total > 0) {
-            meta.append(badge("thb-badge--progress", `☑ ${fmt(t("subtaskProgress", "{done}/{total}"), {...progress})}`));
-        }
-        const overdueSubtasks = pending && !checked ? subtaskOverdueCount(data, today) : 0;
-        if (overdueSubtasks > 0) {
-            meta.append(badge(
-                "thb-badge--subtask-overdue",
-                `⚠ ${fmt(t("subtaskOverdueBadge", "{n} 项子任务逾期"), {n: overdueSubtasks})}`,
-                t("subtaskOverdueTitle", "有子任务已超过各自的截止日期"),
-            ));
-        }
-        return meta;
-    }
-
-    private buildTaskCard(row: DashboardRow, options: {draggable?: boolean; weekMode?: boolean} = {}): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = row.data;
-        const checked = isChecked(data, today);
-        const pending = isTaskPending(data, today);
-        const cancelled = isTaskCancelled(data);
-        const overdue = pending && Boolean(data.due) && (data.due as string) < today;
-        const card = el(
-            "article",
-            `thb-tcard${options.weekMode ? " thb-wkcard" : ""}${checked ? " is-done" : ""}${cancelled ? " is-cancelled" : ""}${overdue ? " is-overdue" : ""}`,
-        );
-        card.dataset.id = row.id;
-        if (options.draggable && !data.repeat) {
-            card.draggable = true;
-            card.classList.add("is-draggable");
-        }
-        const top = el("div", "thb-tcard__top");
-        top.append(this.checkButton(row, checked ? t("markUndone", "取消完成") : t("markDone", "标记完成"), cancelled && !checked));
-        const title = el("button", "thb-tcard__title", data.title || t("unnamedTask", "未命名任务"));
-        title.type = "button";
-        title.dataset.action = "open";
-        title.dataset.id = row.id;
-        title.title = row.storage === "standalone"
-            ? this.t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
-            : this.t("openSource", "打开来源文档");
-        top.append(title);
-        card.append(top);
-        const badges = this.buildTaskBadges(row, true);
-        if (badges.childElementCount > 0) {
-            card.append(badges);
-        }
-        card.append(this.buildTaskEditBar(row, {hideDue: Boolean(options.weekMode)}));
-        return card;
-    }
-
     private buildKanban(rows: DashboardRow[]): HTMLElement {
         const t = this.t;
         const board = el("section", "thb-kb");
@@ -5382,14 +5274,14 @@ export class DashboardView {
                         sub.dataset.groupKey = group.key;
                         const stack = el("div", "thb-pgroup-mini__cards");
                         for (const row of group.rows) {
-                            stack.append(this.buildTaskCard(row, {draggable: true}));
+                            this.appendTaskCard(stack, row, {draggable: true});
                         }
                         sub.append(this.buildProjectGroupHead(group, true), stack);
                         body.append(sub);
                     }
                 } else {
                     for (const row of items) {
-                        body.append(this.buildTaskCard(row, {draggable: true}));
+                        this.appendTaskCard(body, row, {draggable: true});
                     }
                 }
             }
@@ -5500,7 +5392,7 @@ export class DashboardView {
 
             const body = el("div", "thb-wk__body");
             for (const row of bucket.pending) {
-                body.append(this.buildTaskCard(row, {draggable: true, weekMode: true}));
+                this.appendTaskCard(body, row, {draggable: true, weekMode: true});
             }
 
             // 习惯：默认只显示紧凑胶囊「习惯 完成/总数」，点击展开单日；全局开关可一次展开所有列
@@ -5568,7 +5460,7 @@ export class DashboardView {
                 if (expanded) {
                     const doneList = el("div", "thb-wk__done-list");
                     for (const row of bucket.done) {
-                        doneList.append(this.buildTaskCard(row, {draggable: !row.data.repeat, weekMode: true}));
+                        this.appendTaskCard(doneList, row, {draggable: !row.data.repeat, weekMode: true});
                     }
                     body.append(doneList);
                 }
@@ -5622,14 +5514,14 @@ export class DashboardView {
                         sub.dataset.groupKey = group.key;
                         const stack = el("div", "thb-pgroup-mini__cards");
                         for (const row of group.rows) {
-                            stack.append(this.buildTaskCard(row));
+                            this.appendTaskCard(stack, row);
                         }
                         sub.append(this.buildProjectGroupHead(group, true), stack);
                         body.append(sub);
                     }
                 } else {
                     for (const row of items) {
-                        body.append(this.buildTaskCard(row));
+                        this.appendTaskCard(body, row);
                     }
                 }
             }
@@ -5802,14 +5694,14 @@ export class DashboardView {
                     panel.append(this.buildProjectGroupHead(group, true));
                     const panelGrid = el("div", "thb-cal__panel-grid");
                     for (const row of group.rows) {
-                        panelGrid.append(this.buildTaskCard(row));
+                        this.appendTaskCard(panelGrid, row);
                     }
                     panel.append(panelGrid);
                 }
             } else {
                 const panelGrid = el("div", "thb-cal__panel-grid");
                 for (const row of selectedTasks) {
-                    panelGrid.append(this.buildTaskCard(row));
+                    this.appendTaskCard(panelGrid, row);
                 }
                 panel.append(panelGrid);
             }
@@ -5830,14 +5722,14 @@ export class DashboardView {
                     section.append(this.buildProjectGroupHead(group, true));
                     const undatedGrid = el("div", "thb-cal__panel-grid");
                     for (const row of group.rows) {
-                        undatedGrid.append(this.buildTaskCard(row));
+                        this.appendTaskCard(undatedGrid, row);
                     }
                     section.append(undatedGrid);
                 }
             } else {
                 const undatedGrid = el("div", "thb-cal__panel-grid");
                 for (const row of undated) {
-                    undatedGrid.append(this.buildTaskCard(row));
+                    this.appendTaskCard(undatedGrid, row);
                 }
                 section.append(undatedGrid);
             }
@@ -5897,7 +5789,7 @@ export class DashboardView {
                     sub.dataset.groupKey = projectGroup.key;
                     const inner = el("div", "thb-tl__pcards");
                     for (const row of projectGroup.rows) {
-                        inner.append(this.buildTaskCard(row));
+                        this.appendTaskCard(inner, row);
                     }
                     sub.append(this.buildProjectGroupHead(projectGroup, true), inner);
                     cards.append(sub);
@@ -5906,7 +5798,7 @@ export class DashboardView {
             } else {
                 const cards = el("div", "thb-tl__cards");
                 for (const row of items) {
-                    cards.append(this.buildTaskCard(row));
+                    this.appendTaskCard(cards, row);
                 }
                 group.append(head, cards);
             }
