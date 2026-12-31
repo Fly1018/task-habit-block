@@ -50,8 +50,6 @@ import {
 import {isInboxTask, selectionToTaskTitle} from "../core/inbox";
 import {parseNaturalDateTime} from "../core/naturalDate";
 import {
-    isPausedOn,
-    isQuantityHabit,
     type ThData,
     type ThLogOp,
     type ThPriority,
@@ -104,7 +102,7 @@ import {
 } from "../core/report";
 import type {DocOption, PluginSettings, QuickAddDocMode, QuickAddInput} from "../core/settings";
 import type {RowStorage} from "../core/standalone";
-import {anchorOf, bestStreak, currentStreak, currentWeek, heatmapWeeks, monthRange, rangeStats} from "../core/stats";
+import {anchorOf, currentStreak} from "../core/stats";
 import {
     dedupeRowsById,
     dedupeRowsByTitle,
@@ -142,19 +140,18 @@ import DashboardSubTabs from "./svelte/DashboardSubTabs.svelte";
 import DashboardSummary from "./svelte/DashboardSummary.svelte";
 import DashboardTabs from "./svelte/DashboardTabs.svelte";
 import FooterHint from "./svelte/FooterHint.svelte";
+import HabitRow from "./svelte/HabitRow.svelte";
+import TaskRow from "./svelte/TaskRow.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
-    bestStreakText,
     dueText,
     fmt,
     minutesText,
     priorityText,
-    quantityText,
     repeatText,
     shortDate,
     statusText,
-    streakText,
     weekdayNames,
     type TFunc,
 } from "./labels";
@@ -428,6 +425,7 @@ export class DashboardView {
     private filtersInstance: Record<string, any> | null = null;
     private bulkProps: BulkProps | null = null;
     private bulkInstance: Record<string, any> | null = null;
+    private rowInstances: Record<string, any>[] = [];
     private viewBarEl: HTMLElement | null = null;
     private taskView: TaskViewMode = "list";
     /** 视图管理面板是否展开（总览面板与嵌入块各自记忆展开状态）。 */
@@ -2602,6 +2600,7 @@ export class DashboardView {
         this.subTabsInstance = null;
         this.filtersInstance = null;
         this.bulkInstance = null;
+        this.clearRowInstances();
         this.footerAnchor?.remove();
         this.footerAnchor = null;
         if (this.reconcileTimer !== null) {
@@ -3064,18 +3063,16 @@ export class DashboardView {
                 section.dataset.groupKey = group.key;
                 const body = el("div", "thb-pgroup__body");
                 for (const row of group.rows) {
-                    body.append(this.buildTaskRow(row, {hideProject: true}));
+                    this.appendTaskRow(body, row, {hideProject: true});
                 }
                 section.append(this.buildProjectGroupHead(group), body);
                 fragment.append(section);
             }
             container.append(fragment);
         } else {
-            const fragment = document.createDocumentFragment();
             for (const row of list) {
-                fragment.append(this.buildTaskRow(row));
+                this.appendTaskRow(container, row);
             }
-            container.append(fragment);
         }
     }
 
@@ -3102,6 +3099,7 @@ export class DashboardView {
             button.classList.toggle("is-active", button.dataset.status === this.filters.status);
         });
         const tasks = this.taskRows();
+        this.clearRowInstances();
         this.listEl.replaceChildren();
         this.listEl.className = `thb-dash__list thb-dash__list--task thb-embed__body${this.taskView !== "list" ? ` is-view-${this.taskView}` : ""}`;
         if (this.loading && !this.loaded) {
@@ -3238,6 +3236,7 @@ export class DashboardView {
             && this.container.contains(activeBefore);
         const captureCaret = captureFocused ? activeBefore.selectionStart : null;
         const hadInboxFocusPending = this.inboxFocusPending;
+        this.clearRowInstances();
         this.listEl.replaceChildren();
         this.listEl.className = `thb-dash__list thb-dash__list--${this.tab}${this.tab === "task" && this.taskView !== "list" ? ` is-view-${this.taskView}` : ""}`;
         if (this.loading && !this.loaded) {
@@ -3267,11 +3266,9 @@ export class DashboardView {
                         : t("emptyHabits", "还没有习惯块，点击右上角「快速新增」或在文档里输入 /习惯 新建一个");
                     this.listEl.append(this.buildEmptyState(text, list.length === 0, "habit"));
                 } else {
-                    const fragment = document.createDocumentFragment();
                     for (const row of list) {
-                        fragment.append(this.buildHabitRow(row));
+                        this.appendHabitRow(this.listEl, row);
                     }
-                    this.listEl.append(fragment);
                 }
             }
         }
@@ -3430,78 +3427,6 @@ export class DashboardView {
             card.scrollIntoView({behavior: "smooth", block: "center"});
             window.setTimeout(() => card.classList.remove("is-parent-focus"), 1800);
         }, 60);
-    }
-
-    private buildTaskTools(row: DashboardRow): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = row.data;
-        const wrap = el("div", "thb-dash__tools");
-        const pending = isTaskPending(data, today);
-        if (!data.repeat) {
-            const status = taskStatus(data);
-            const statusMenu = el("details", `thb-statusmenu thb-statusmenu--${status}`);
-            statusMenu.dataset.id = row.id;
-            const summary = el("summary", "thb-statusmenu__btn");
-            summary.title = t("statusLabel", "状态");
-            summary.setAttribute("aria-label", t("statusLabel", "状态"));
-            summary.append(statusText(status, t), el("span", "thb-statusmenu__caret", "▾"));
-            const menu = el("div", "thb-statusmenu__menu");
-            for (const item of STATUSES) {
-                const btn = el("button", `thb-statusmenu__item${item === status ? " is-active" : ""}`, statusText(item, t));
-                btn.type = "button";
-                btn.dataset.action = "row-status-set";
-                btn.dataset.id = row.id;
-                btn.dataset.status = item;
-                menu.append(btn);
-            }
-            statusMenu.append(summary, menu);
-            wrap.append(statusMenu);
-        }
-        if (pending) {
-            const customMinutes = data.pomodoroFocusMinutes;
-            const focus = el("button", "thb-quick-btn thb-focus-btn", customMinutes
-                ? `🍅 ${t("pomodoroFocus", "专注")} ${customMinutes}′`
-                : `🍅 ${t("pomodoroFocus", "专注")}`);
-            focus.type = "button";
-            focus.dataset.action = "pomodoro-focus";
-            focus.dataset.id = row.id;
-            focus.title = customMinutes
-                ? fmt(t("pomodoroFocusHintCustom", "用番茄钟专注这个任务（单次 {n} 分钟）"), {n: customMinutes})
-                : t("pomodoroFocusHint", "用番茄钟专注这个任务");
-            wrap.append(focus);
-            const postpone = el("details", "thb-actionmenu thb-postponemenu");
-            const postponeSummary = el("summary", "thb-actionmenu__btn");
-            postponeSummary.title = t("postpone", "推迟");
-            postponeSummary.setAttribute("aria-label", t("postpone", "推迟"));
-            postponeSummary.append(`⏰ ${t("postpone", "推迟")}`, el("span", "thb-actionmenu__caret", "▾"));
-            const postponeMenu = el("div", "thb-actionmenu__menu");
-            const options: [string, string][] = [
-                ["day", t("postponeDay", "推迟 1 天")],
-                ["week", t("postponeWeek", "推迟 1 周")],
-                ["month", t("postponeMonth", "推迟 1 个月")],
-                ["custom", t("postponeCustom", "自定义日期")],
-            ];
-            for (const [value, label] of options) {
-                const btn = el("button", "thb-actionmenu__item", label);
-                btn.type = "button";
-                btn.dataset.action = "row-postpone-set";
-                btn.dataset.id = row.id;
-                btn.dataset.postpone = value;
-                postponeMenu.append(btn);
-            }
-            postpone.append(postponeSummary, postponeMenu);
-            wrap.append(postpone);
-        }
-        const del = el("button", "thb-quick-btn thb-quick-btn--danger thb-quick-btn--icon thb-delete-icon");
-        del.type = "button";
-        del.dataset.action = "delete-row-open";
-        del.dataset.id = row.id;
-        del.title = t("deleteRowAriaTask", "删除任务");
-        del.setAttribute("aria-label", t("deleteRowAriaTask", "删除任务"));
-        del.innerHTML = ICON_TRASH;
-        wrap.append(del);
-        return wrap;
     }
 
     /* ------------------------------------------------------------------ */
@@ -4667,171 +4592,40 @@ export class DashboardView {
         }
     }
 
-    private buildHabitTools(row: DashboardRow): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = row.data;
-        const paused = isHabitPaused(data, today);
-        const skippedToday = isSkippedOn(data, today);
-        const wrap = el("div", "thb-dash__tools");
-        if (!paused && isQuantityHabit(data)) {
-            const dec = el("button", "thb-quick-btn thb-qty__btn", "−");
-            dec.type = "button";
-            dec.dataset.action = "qty-dec";
-            dec.dataset.id = row.id;
-            dec.title = t("qtyDec", "减少一次进度");
-            const inc = el("button", "thb-quick-btn thb-qty__btn", "＋");
-            inc.type = "button";
-            inc.dataset.action = "qty-inc";
-            inc.dataset.id = row.id;
-            inc.title = t("qtyInc", "增加一次进度");
-            wrap.append(dec, inc);
+    private clearRowInstances(): void {
+        for (const instance of this.rowInstances.splice(0)) {
+            void unmount(instance);
         }
-        if (!paused) {
-            const skip = el("button", `thb-quick-btn${skippedToday ? " is-active" : ""}`, skippedToday
-                ? `↩ ${t("unskipToday", "取消跳过")}`
-                : `⏭ ${t("skipToday", "跳过今日")}`);
-            skip.type = "button";
-            skip.dataset.action = "skip-today";
-            skip.dataset.id = row.id;
-            wrap.append(skip);
-        }
-        const pause = el("button", `thb-quick-btn${paused ? " is-active" : ""}`, paused
-            ? `▶ ${t("resume", "恢复")}`
-            : `⏸ ${t("pause", "暂停")}`);
-        pause.type = "button";
-        pause.dataset.action = "pause-toggle";
-        pause.dataset.id = row.id;
-        wrap.append(pause);
-        const del = el("button", "thb-quick-btn thb-quick-btn--danger", `🗑 ${t("delete", "删除")}`);
-        del.type = "button";
-        del.dataset.action = "delete-row-open";
-        del.dataset.id = row.id;
-        del.title = t("deleteRowAriaHabit", "删除习惯");
-        del.setAttribute("aria-label", t("deleteRowAriaHabit", "删除习惯"));
-        wrap.append(del);
-        return wrap;
     }
 
-    private buildTaskRow(row: DashboardRow, options: {hideProject?: boolean} = {}): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = row.data;
-        const checked = isChecked(data, today);
-        const pending = isTaskPending(data, today);
-        const status = taskStatus(data);
-        const cancelled = isTaskCancelled(data);
-        const skippedToday = isSkippedOn(data, today);
-        const overdue = pending && Boolean(data.due) && (data.due as string) < today;
-        const root = el(
-            "div",
-            `thb-dash__row thb-dash__row--task${checked ? " is-done" : ""}${cancelled ? " is-cancelled" : ""}${overdue ? " is-overdue" : ""}`,
-        );
+    private appendTaskRow(parent: HTMLElement, row: DashboardRow, options: {hideProject?: boolean} = {}): void {
+        const project = taskProject(row.data, this.deps.getSettings().projects) ?? null;
+        const instance = mount(TaskRow, {
+            target: parent,
+            props: {
+                row,
+                today: todayISO(),
+                selected: this.selected.has(row.id),
+                busy: this.busy.has(row.id),
+                project,
+                hideProject: Boolean(options.hideProject),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
 
-        const select = document.createElement("input");
-        select.type = "checkbox";
-        select.className = "thb-bulk-check";
-        select.dataset.role = "select-row";
-        select.dataset.id = row.id;
-        select.checked = this.selected.has(row.id);
-        select.title = t("selectRow", "选择");
-
-        const checkTitle = checked ? t("markUndone", "取消完成") : t("markDone", "标记完成");
-        root.append(select, this.checkButton(row, checkTitle, cancelled && !checked));
-
-        const main = el("div", "thb-dash__main");
-        main.dataset.action = "open";
-        main.dataset.id = row.id;
-        main.title = row.storage === "standalone"
-            ? t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
-            : t("openSource", "打开来源文档");
-        main.append(el("div", "thb-dash__name", data.title || t("unnamedTask", "未命名任务")));
-
-        // 任务主体区：标题 + 子任务进度 / 所属项目 / 逾期子任务提示
-        const bodyMeta = el("div", "thb-dash__meta thb-dash__meta--body");
-        const parentProject = options.hideProject ? null : this.projectParentBadge(data);
-        if (parentProject) {
-            bodyMeta.append(parentProject);
-        }
-        const progress = subtaskProgress(data);
-        if (progress.total > 0) {
-            bodyMeta.append(badge("thb-badge--progress", `☑ ${fmt(t("subtaskProgress", "{done}/{total}"), {...progress})}`));
-        }
-        const overdueSubtasks = pending && !checked ? subtaskOverdueCount(data, today) : 0;
-        if (overdueSubtasks > 0) {
-            bodyMeta.append(badge(
-                "thb-badge--subtask-overdue",
-                `⚠ ${fmt(t("subtaskOverdueBadge", "{n} 项子任务逾期"), {n: overdueSubtasks})}`,
-                t("subtaskOverdueTitle", "有子任务已超过各自的截止日期"),
-            ));
-        }
-        if (bodyMeta.childElementCount > 0) {
-            main.append(bodyMeta);
-        }
-
-        // 属性区：截止日期、重复、优先级、预估、番茄、标签等，固定在中间一列
-        const meta = el("div", "thb-dash__meta thb-dash__attrs");
-        if (data.due) {
-            // 已完成 / 已取消的一次性任务不再提示「逾期 N 天」，只保留原截止日
-            const donePlain = !data.repeat && (status === "done" || cancelled);
-            const dueBadge = badge(
-                donePlain ? "thb-badge--due thb-badge--muted" : "thb-badge--due",
-                `📅 ${donePlain ? shortDate(data.due) : dueText(data.due, today, t)}`,
-                data.due,
-            );
-            if (overdue) {
-                dueBadge.classList.add("is-overdue");
-            } else if (!donePlain && data.due === today) {
-                dueBadge.classList.add("is-today");
-            }
-            meta.append(dueBadge);
-        }
-        if (data.repeat) {
-            meta.append(badge("thb-badge--repeat", `🔁 ${repeatText(data.repeat, t)}`));
-        }
-        if (data.priority && data.priority > 0) {
-            meta.append(badge(`thb-badge--priority is-p${data.priority}`, priorityText(data.priority, t)));
-        }
-        if (data.estimate && data.estimate > 0) {
-            meta.append(badge("thb-badge--estimate", `⏱ ${minutesText(data.estimate, t)}`));
-        }
-        if (data.pomodoros && data.pomodoros > 0 || data.pomodoroPlan) {
-            const done = data.pomodoros ?? 0;
-            const plan = data.pomodoroPlan;
-            const totalFocus = data.focusMinutes ?? done * (data.pomodoroFocusMinutes ?? 25);
-            const focused = totalFocus > 0 ? minutesText(totalFocus, t) : t("pomoZeroMinutes", "0 分钟");
-            meta.append(badge(
-                "thb-badge--pomodoro",
-                plan ? `🍅 ${done}/${plan}` : `🍅 ${done}`,
-                plan
-                    ? fmt(t("pomodoroPlanBadgeTitle", "预计 {plan} 个番茄 · 已完成 {done} 个 · 累计专注 {m}"), {
-                        plan,
-                        done,
-                        m: focused,
-                    })
-                    : fmt(t("pomodoroCountTitle", "已完成 {n} 个番茄 · 累计专注 {m}"), {
-                        n: done,
-                        m: focused,
-                    }),
-            ));
-        }
-        for (const tag of data.tags ?? []) {
-            meta.append(badge("thb-badge--tag", `#${tag}`));
-        }
-        if (data.repeat && checked && data.due) {
-            meta.append(badge("thb-badge--done", `✓ ${fmt(t("nextDue", "下次 {date}"), {date: shortDate(data.due)})}`, data.due));
-        }
-        if (skippedToday && !checked) {
-            meta.append(badge("thb-badge--skipped", `⏭ ${t("skippedBadge", "已跳过")}`));
-        }
-        if (meta.childElementCount > 0) {
-            root.classList.add("has-attrs");
-            root.append(main, meta);
-        } else {
-            root.append(main);
-        }
-        root.append(this.buildTaskTools(row));
-        return root;
+    private appendHabitRow(parent: HTMLElement, row: DashboardRow): void {
+        const instance = mount(HabitRow, {
+            target: parent,
+            props: {
+                row,
+                today: todayISO(),
+                busy: this.busy.has(row.id),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
     }
 
     /* ------------------------------------------------------------------ */
@@ -6325,132 +6119,6 @@ export class DashboardView {
         this.listEl?.querySelectorAll(".is-dragging, .is-drop-target").forEach((node) => {
             node.classList.remove("is-dragging", "is-drop-target");
         });
-    }
-
-    private buildHabitRow(row: DashboardRow): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const data = row.data;
-        if (!data.repeat) {
-            return el("div", "thb-dash__row", data.title);
-        }
-        const rule = data.repeat;
-        const checked = isChecked(data, today);
-        const paused = isHabitPaused(data, today);
-        const skippedToday = isSkippedOn(data, today);
-        const anchor = anchorOf(data, today);
-        const history = new Set(data.history ?? []);
-        const ctx = {skips: data.skips ?? [], pauses: data.pauses ?? []};
-        const root = el("div", `thb-dash__row thb-dash__row--habit${checked ? " is-done" : ""}${paused ? " is-paused" : ""}`);
-
-        const checkTitle = paused
-            ? t("pausedBadge", "已暂停")
-            : checked ? t("uncheckToday", "取消今日打卡") : t("checkToday", "今日打卡");
-        root.append(this.checkButton(row, checkTitle, paused && !checked));
-
-        const main = el("div", "thb-dash__main");
-        main.dataset.action = "open";
-        main.dataset.id = row.id;
-        main.title = row.storage === "standalone"
-            ? this.t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
-            : this.t("openSource", "打开来源文档");
-        main.append(el("div", "thb-dash__name", data.title || t("unnamedHabit", "未命名习惯")));
-
-        const streak = currentStreak(rule, anchor, history, today, ctx);
-        const best = bestStreak(rule, anchor, history, today, ctx);
-        const [monthStart, monthEnd] = monthRange(today);
-        const month = rangeStats(rule, anchor, history, monthStart, monthEnd, ctx);
-        const meta = el("div", "thb-dash__meta");
-        meta.append(badge(streak > 0 ? "thb-badge--streak" : "thb-badge--muted", streak > 0 ? `🔥 ${streakText(rule, streak, t)}` : t("habitNone", "尚未开始")));
-        meta.append(badge("", bestStreakText(rule, best, t)));
-        meta.append(badge("", fmt(t("habitMonth", "本月 {done}/{total}"), {done: month.done, total: month.expected})));
-        if (isQuantityHabit(data) && data.quantity) {
-            const actual = data.values?.[today] ?? 0;
-            meta.append(badge("thb-badge--quantity", `🎯 ${quantityText(data.quantity, actual)}`));
-        }
-        meta.append(badge("thb-badge--repeat", `🔁 ${repeatText(rule, t)}`));
-        if (paused) {
-            meta.append(badge("thb-badge--paused", `⏸ ${t("pausedBadge", "已暂停")}`));
-        }
-        if (skippedToday && !checked && !paused) {
-            meta.append(badge("thb-badge--skipped", `⏭ ${t("skippedBadge", "已跳过")}`));
-        }
-        main.append(meta);
-
-        const visual = el("div", "thb-dash__habit");
-        visual.append(this.buildWeekDots(data, rule, anchor, history, today), this.buildHeatmap(data, rule, anchor, history, today));
-        main.append(visual);
-
-        root.append(main, this.buildHabitTools(row), this.sourceButton(row));
-        return root;
-    }
-
-    private buildWeekDots(data: ThData, rule: ThData["repeat"] & object, anchor: string, history: Set<string>, today: string): HTMLElement {
-        const t = this.t;
-        const names = weekdayNames(t);
-        const wrap = el("div", "thb-week thb-week--dash");
-        const week = currentWeek(today);
-        const skips = new Set(data.skips ?? []);
-        for (let index = 0; index < 7; index++) {
-            const date = week[index];
-            const cell = el("div", "thb-week__cell");
-            if (date === today) {
-                cell.classList.add("is-today");
-            }
-            if (date > today) {
-                cell.classList.add("is-future");
-            }
-            cell.append(el("span", "thb-week__wd", names[index] ?? ""));
-            const dot = el("span", "thb-dot");
-            if (history.has(date)) {
-                dot.classList.add("is-done");
-            } else if (isPausedOn(data.pauses, date)) {
-                dot.classList.add("is-paused");
-            } else if (skips.has(date)) {
-                dot.classList.add("is-skipped");
-            } else if (isScheduledOn(rule, date, anchor)) {
-                dot.classList.add("is-scheduled");
-            } else {
-                dot.classList.add("is-off");
-            }
-            cell.title = date;
-            cell.append(dot);
-            wrap.append(cell);
-        }
-        return wrap;
-    }
-
-    private buildHeatmap(data: ThData, rule: ThData["repeat"] & object, anchor: string, history: Set<string>, today: string): HTMLElement {
-        const wrap = el("div", "thb-heat");
-        wrap.title = this.t("heatmapTitle", "最近 12 周");
-        const columns = heatmapWeeks(today, 12);
-        const skips = new Set(data.skips ?? []);
-        for (const column of columns) {
-            const col = el("div", "thb-heat__col");
-            for (const cell of column) {
-                const square = el("span", "thb-heat__cell");
-                if (history.has(cell.date)) {
-                    square.classList.add("is-done");
-                } else if (isPausedOn(data.pauses, cell.date)) {
-                    square.classList.add("is-paused");
-                } else if (skips.has(cell.date)) {
-                    square.classList.add("is-skipped");
-                } else if (!cell.future && isScheduledOn(rule, cell.date, anchor)) {
-                    square.classList.add("is-missed");
-                } else if (cell.future && isScheduledOn(rule, cell.date, anchor)) {
-                    square.classList.add("is-planned");
-                } else {
-                    square.classList.add("is-off");
-                }
-                if (cell.date === today) {
-                    square.classList.add("is-today");
-                }
-                square.title = cell.date;
-                col.append(square);
-            }
-            wrap.append(col);
-        }
-        return wrap;
     }
 
 /* ------------------------------------------------------------------ */

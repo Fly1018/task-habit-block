@@ -1,0 +1,413 @@
+import {
+    isChecked,
+    isHabitPaused,
+    isSkippedOn,
+    isTaskCancelled,
+    isTaskPending,
+    subtaskOverdueCount,
+    subtaskProgress,
+    taskStatus,
+} from "../../core/actions";
+import type {ISODate} from "../../core/date";
+import {
+    isPausedOn,
+    isQuantityHabit,
+    type ThData,
+    type ThTaskStatus,
+} from "../../core/model";
+import type {ThProject} from "../../core/projects";
+import {isScheduledOn} from "../../core/recurrence";
+import type {RowStorage} from "../../core/standalone";
+import {anchorOf, bestStreak, currentStreak, currentWeek, heatmapWeeks, monthRange, rangeStats} from "../../core/stats";
+import {
+    bestStreakText,
+    dueText,
+    fmt,
+    minutesText,
+    priorityText,
+    quantityText,
+    repeatText,
+    shortDate,
+    statusText,
+    streakText,
+    weekdayNames,
+    type TFunc,
+} from "../labels";
+
+export interface RowLike {
+    id: string;
+    rootID: string;
+    hpath: string;
+    sourceName: string;
+    data: ThData;
+    storage?: RowStorage;
+}
+
+export interface BadgeView {
+    className: string;
+    text: string;
+    title: string;
+}
+
+export interface StatusItemView {
+    value: ThTaskStatus;
+    label: string;
+    active: boolean;
+}
+
+export interface PostponeItemView {
+    value: "day" | "week" | "month" | "custom";
+    label: string;
+}
+
+export interface TaskRowView {
+    rootClass: string;
+    checked: boolean;
+    cancelled: boolean;
+    busy: boolean;
+    selected: boolean;
+    data: ThData;
+    checkTitle: string;
+    checkDisabled: boolean;
+    mainHint: string;
+    mainTitle: string;
+    projectBadge: BadgeView | null;
+    bodyBadges: BadgeView[];
+    metaBadges: BadgeView[];
+    showStatusMenu: boolean;
+    statusMenuClass: string;
+    statusLabel: string;
+    statusSummaryTitle: string;
+    statusItems: StatusItemView[];
+    pending: boolean;
+    focusLabel: string;
+    focusTitle: string;
+    postponeItems: PostponeItemView[];
+    deleteTitle: string;
+}
+
+export interface HabitToolView {
+    paused: boolean;
+    quantity: boolean;
+    skippedToday: boolean;
+    skipLabel: string;
+    pauseLabel: string;
+    deleteTitle: string;
+}
+
+export interface WeekCellView {
+    className: string;
+    title: string;
+    weekday: string;
+    dotClass: string;
+}
+
+export interface HeatSquareView {
+    className: string;
+    title: string;
+}
+
+export interface HabitRowView {
+    rootClass: string;
+    checked: boolean;
+    busy: boolean;
+    data: ThData;
+    checkTitle: string;
+    checkDisabled: boolean;
+    mainHint: string;
+    mainTitle: string;
+    metaBadges: BadgeView[];
+    weekCells: WeekCellView[];
+    heatTitle: string;
+    heatColumns: HeatSquareView[][];
+    tools: HabitToolView;
+    sourceClass: string;
+    sourceLabel: string;
+    sourceTitle: string;
+}
+
+const makeBadge = (className: string, text: string, title = ""): BadgeView => ({
+    className: className ? `thb-badge ${className}` : "thb-badge",
+    text,
+    title,
+});
+
+const STATUSES: ThTaskStatus[] = ["todo", "doing", "done", "cancelled"];
+
+const mainHint = (row: RowLike, t: TFunc): string => row.storage === "standalone"
+    ? t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
+    : t("openSource", "打开来源文档");
+
+const sourceInfo = (row: RowLike, t: TFunc): {className: string; label: string; title: string} => {
+    const standalone = row.storage === "standalone";
+    const importedDoc = standalone && Boolean(row.rootID);
+    const label = row.sourceName || (standalone
+        ? t("standaloneTaskSource", "本地任务")
+        : t("sourceUnknown", "未知文档"));
+    const suffix = row.hpath ? `：${row.hpath}` : "";
+    const title = standalone
+        ? (importedDoc
+            ? `${t("docTaskListSourceHint", "自动收录自文档原生待办列表，点击打开来源文档")}${suffix}`
+            : t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档"))
+        : `${t("openSource", "打开来源文档")}${suffix}`;
+    return {
+        className: `thb-dash__source${standalone ? " is-local" : ""}`,
+        label,
+        title,
+    };
+};
+
+export function buildTaskRowView(
+    row: RowLike,
+    today: ISODate,
+    selected: boolean,
+    busy: boolean,
+    project: ThProject | null,
+    hideProject: boolean,
+    t: TFunc,
+): TaskRowView {
+    const data = row.data;
+    const checked = isChecked(data, today);
+    const pending = isTaskPending(data, today);
+    const status = taskStatus(data);
+    const cancelled = isTaskCancelled(data);
+    const skippedToday = isSkippedOn(data, today);
+    const overdue = pending && Boolean(data.due) && (data.due as string) < today;
+
+    const bodyBadges: BadgeView[] = [];
+    const progress = subtaskProgress(data);
+    if (progress.total > 0) {
+        bodyBadges.push(makeBadge("thb-badge--progress", `☑ ${fmt(t("subtaskProgress", "{done}/{total}"), {...progress})}`));
+    }
+    const overdueSubtasks = pending && !checked ? subtaskOverdueCount(data, today) : 0;
+    if (overdueSubtasks > 0) {
+        bodyBadges.push(makeBadge(
+            "thb-badge--subtask-overdue",
+            `⚠ ${fmt(t("subtaskOverdueBadge", "{n} 项子任务逾期"), {n: overdueSubtasks})}`,
+            t("subtaskOverdueTitle", "有子任务已超过各自的截止日期"),
+        ));
+    }
+
+    const metaBadges: BadgeView[] = [];
+    if (data.due) {
+        const donePlain = !data.repeat && (status === "done" || cancelled);
+        let className = donePlain ? "thb-badge--due thb-badge--muted" : "thb-badge--due";
+        if (overdue) {
+            className += " is-overdue";
+        } else if (!donePlain && data.due === today) {
+            className += " is-today";
+        }
+        metaBadges.push(makeBadge(
+            className,
+            `📅 ${donePlain ? shortDate(data.due) : dueText(data.due, today, t)}`,
+            data.due,
+        ));
+    }
+    if (data.repeat) {
+        metaBadges.push(makeBadge("thb-badge--repeat", `🔁 ${repeatText(data.repeat, t)}`));
+    }
+    if (data.priority && data.priority > 0) {
+        metaBadges.push(makeBadge(`thb-badge--priority is-p${data.priority}`, priorityText(data.priority, t)));
+    }
+    if (data.estimate && data.estimate > 0) {
+        metaBadges.push(makeBadge("thb-badge--estimate", `⏱ ${minutesText(data.estimate, t)}`));
+    }
+    if ((data.pomodoros && data.pomodoros > 0) || data.pomodoroPlan) {
+        const done = data.pomodoros ?? 0;
+        const plan = data.pomodoroPlan;
+        const totalFocus = data.focusMinutes ?? done * (data.pomodoroFocusMinutes ?? 25);
+        const focused = totalFocus > 0 ? minutesText(totalFocus, t) : t("pomoZeroMinutes", "0 分钟");
+        metaBadges.push(makeBadge(
+            "thb-badge--pomodoro",
+            plan ? `🍅 ${done}/${plan}` : `🍅 ${done}`,
+            plan
+                ? fmt(t("pomodoroPlanBadgeTitle", "预计 {plan} 个番茄 · 已完成 {done} 个 · 累计专注 {m}"), {
+                    plan,
+                    done,
+                    m: focused,
+                })
+                : fmt(t("pomodoroCountTitle", "已完成 {n} 个番茄 · 累计专注 {m}"), {
+                    n: done,
+                    m: focused,
+                }),
+        ));
+    }
+    for (const tag of data.tags ?? []) {
+        metaBadges.push(makeBadge("thb-badge--tag", `#${tag}`));
+    }
+    if (data.repeat && checked && data.due) {
+        metaBadges.push(makeBadge("thb-badge--done", `✓ ${fmt(t("nextDue", "下次 {date}"), {date: shortDate(data.due)})}`, data.due));
+    }
+    if (skippedToday && !checked) {
+        metaBadges.push(makeBadge("thb-badge--skipped", `⏭ ${t("skippedBadge", "已跳过")}`));
+    }
+
+    const customMinutes = data.pomodoroFocusMinutes;
+    return {
+        rootClass: `thb-dash__row thb-dash__row--task${checked ? " is-done" : ""}${cancelled ? " is-cancelled" : ""}${overdue ? " is-overdue" : ""}${metaBadges.length > 0 ? " has-attrs" : ""}`,
+        checked,
+        cancelled,
+        busy,
+        selected,
+        data,
+        checkTitle: checked ? t("markUndone", "取消完成") : t("markDone", "标记完成"),
+        checkDisabled: cancelled && !checked,
+        mainHint: mainHint(row, t),
+        mainTitle: data.title || t("unnamedTask", "未命名任务"),
+        projectBadge: !hideProject && project
+            ? {
+                className: `thb-badge thb-badge--project thb-badge--parent is-color-${project.color}`,
+                text: `↳ ${t("fromProject", "来自项目")} · ${project.title}`,
+                title: fmt(t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: project.title}),
+            }
+            : null,
+        bodyBadges,
+        metaBadges,
+        showStatusMenu: !data.repeat,
+        statusMenuClass: `thb-statusmenu thb-statusmenu--${status}`,
+        statusLabel: statusText(status, t),
+        statusSummaryTitle: t("statusLabel", "状态"),
+        statusItems: STATUSES.map((item) => ({
+            value: item,
+            label: statusText(item, t),
+            active: item === status,
+        })),
+        pending,
+        focusLabel: customMinutes
+            ? `🍅 ${t("pomodoroFocus", "专注")} ${customMinutes}′`
+            : `🍅 ${t("pomodoroFocus", "专注")}`,
+        focusTitle: customMinutes
+            ? fmt(t("pomodoroFocusHintCustom", "用番茄钟专注这个任务（单次 {n} 分钟）"), {n: customMinutes})
+            : t("pomodoroFocusHint", "用番茄钟专注这个任务"),
+        postponeItems: [
+            {value: "day", label: t("postponeDay", "推迟 1 天")},
+            {value: "week", label: t("postponeWeek", "推迟 1 周")},
+            {value: "month", label: t("postponeMonth", "推迟 1 个月")},
+            {value: "custom", label: t("postponeCustom", "自定义日期")},
+        ],
+        deleteTitle: t("deleteRowAriaTask", "删除任务"),
+    };
+}
+
+export function buildHabitRowView(
+    row: RowLike,
+    today: ISODate,
+    busy: boolean,
+    t: TFunc,
+): HabitRowView | null {
+    const data = row.data;
+    if (!data.repeat) {
+        return null;
+    }
+    const rule = data.repeat;
+    const checked = isChecked(data, today);
+    const paused = isHabitPaused(data, today);
+    const skippedToday = isSkippedOn(data, today);
+    const anchor = anchorOf(data, today);
+    const history = new Set(data.history ?? []);
+    const ctx = {skips: data.skips ?? [], pauses: data.pauses ?? []};
+
+    const metaBadges: BadgeView[] = [];
+    const streak = currentStreak(rule, anchor, history, today, ctx);
+    const best = bestStreak(rule, anchor, history, today, ctx);
+    const [monthStart, monthEnd] = monthRange(today);
+    const month = rangeStats(rule, anchor, history, monthStart, monthEnd, ctx);
+    metaBadges.push(makeBadge(
+        streak > 0 ? "thb-badge--streak" : "thb-badge--muted",
+        streak > 0 ? `🔥 ${streakText(rule, streak, t)}` : t("habitNone", "尚未开始"),
+    ));
+    metaBadges.push(makeBadge("", bestStreakText(rule, best, t)));
+    metaBadges.push(makeBadge("", fmt(t("habitMonth", "本月 {done}/{total}"), {done: month.done, total: month.expected})));
+    if (isQuantityHabit(data) && data.quantity) {
+        const actual = data.values?.[today] ?? 0;
+        metaBadges.push(makeBadge("thb-badge--quantity", `🎯 ${quantityText(data.quantity, actual)}`));
+    }
+    metaBadges.push(makeBadge("thb-badge--repeat", `🔁 ${repeatText(rule, t)}`));
+    if (paused) {
+        metaBadges.push(makeBadge("thb-badge--paused", `⏸ ${t("pausedBadge", "已暂停")}`));
+    }
+    if (skippedToday && !checked && !paused) {
+        metaBadges.push(makeBadge("thb-badge--skipped", `⏭ ${t("skippedBadge", "已跳过")}`));
+    }
+
+    const names = weekdayNames(t);
+    const week = currentWeek(today);
+    const skips = new Set(data.skips ?? []);
+    const weekCells: WeekCellView[] = week.map((date, index) => {
+        const cellClasses = ["thb-week__cell"];
+        if (date === today) {
+            cellClasses.push("is-today");
+        }
+        if (date > today) {
+            cellClasses.push("is-future");
+        }
+        const dotClasses = ["thb-dot"];
+        if (history.has(date)) {
+            dotClasses.push("is-done");
+        } else if (isPausedOn(data.pauses, date)) {
+            dotClasses.push("is-paused");
+        } else if (skips.has(date)) {
+            dotClasses.push("is-skipped");
+        } else if (isScheduledOn(rule, date, anchor)) {
+            dotClasses.push("is-scheduled");
+        } else {
+            dotClasses.push("is-off");
+        }
+        return {
+            className: cellClasses.join(" "),
+            title: date,
+            weekday: names[index] ?? "",
+            dotClass: dotClasses.join(" "),
+        };
+    });
+
+    const heatColumns = heatmapWeeks(today, 12).map((column) => column.map((cell) => {
+        const classes = ["thb-heat__cell"];
+        if (history.has(cell.date)) {
+            classes.push("is-done");
+        } else if (isPausedOn(data.pauses, cell.date)) {
+            classes.push("is-paused");
+        } else if (skips.has(cell.date)) {
+            classes.push("is-skipped");
+        } else if (!cell.future && isScheduledOn(rule, cell.date, anchor)) {
+            classes.push("is-missed");
+        } else if (cell.future && isScheduledOn(rule, cell.date, anchor)) {
+            classes.push("is-planned");
+        } else {
+            classes.push("is-off");
+        }
+        if (cell.date === today) {
+            classes.push("is-today");
+        }
+        return {className: classes.join(" "), title: cell.date};
+    }));
+
+    const source = sourceInfo(row, t);
+    return {
+        rootClass: `thb-dash__row thb-dash__row--habit${checked ? " is-done" : ""}${paused ? " is-paused" : ""}`,
+        checked,
+        busy,
+        data,
+        checkTitle: paused
+            ? t("pausedBadge", "已暂停")
+            : checked ? t("uncheckToday", "取消今日打卡") : t("checkToday", "今日打卡"),
+        checkDisabled: paused && !checked,
+        mainHint: mainHint(row, t),
+        mainTitle: data.title || t("unnamedHabit", "未命名习惯"),
+        metaBadges,
+        weekCells,
+        heatTitle: t("heatmapTitle", "最近 12 周"),
+        heatColumns,
+        tools: {
+            paused,
+            quantity: isQuantityHabit(data),
+            skippedToday,
+            skipLabel: skippedToday ? `↩ ${t("unskipToday", "取消跳过")}` : `⏭ ${t("skipToday", "跳过今日")}`,
+            pauseLabel: paused ? `▶ ${t("resume", "恢复")}` : `⏸ ${t("pause", "暂停")}`,
+            deleteTitle: t("deleteRowAriaHabit", "删除习惯"),
+        },
+        sourceClass: source.className,
+        sourceLabel: source.label,
+        sourceTitle: source.title,
+    };
+}
