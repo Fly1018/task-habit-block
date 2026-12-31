@@ -24,11 +24,10 @@ import {
     parseTriageResponse,
 } from "../core/ai";
 import {FEISHU_DEFAULT_REDIRECT_URI, type FeishuSettings} from "../core/feishu";
-import {diffDays, isValidISO, addDays, todayISO, weekdayISO, type ISODate} from "../core/date";
+import {isValidISO, addDays, todayISO, type ISODate} from "../core/date";
 import {normalizePomodoroSettings, type PomodoroState} from "../core/pomodoro";
 import {
     createProject,
-    milestoneProgress,
     normalizeProjectColor,
     normalizeProjectStatus,
     normalizeProjects,
@@ -47,7 +46,6 @@ import {isInboxTask, selectionToTaskTitle} from "../core/inbox";
 import {parseNaturalDateTime} from "../core/naturalDate";
 import {
     type ThData,
-    type ThLogOp,
     type ThPriority,
     type ThSubtask,
     type ThTaskStatus,
@@ -134,20 +132,19 @@ import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
 import KanbanView from "./svelte/KanbanView.svelte";
 import MatrixView from "./svelte/MatrixView.svelte";
+import ProjectDetail from "./svelte/ProjectDetail.svelte";
 import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
-import {buildProjectCardView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
+import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     fmt,
-    minutesText,
     shortDate,
-    statusText,
     weekdayNames,
     type TFunc,
 } from "./labels";
@@ -3373,33 +3370,6 @@ export class DashboardView {
     /* v0.13 项目管理                                                      */
     /* ------------------------------------------------------------------ */
 
-    private projectStatusText(status: ProjectStatus): string {
-        const t = this.t;
-        return status === "paused"
-            ? t("projectStatusPaused", "已暂停")
-            : status === "done"
-                ? t("projectStatusDone", "已完成")
-                : t("projectStatusActive", "进行中");
-    }
-
-    private projectDueInfo(project: ThProject, today: ISODate): {text: string; tone: string} {
-        const t = this.t;
-        if (!project.due) {
-            return {text: t("projectNoDue", "未设截止"), tone: "none"};
-        }
-        if (project.status === "done") {
-            return {text: `${t("projectDeadline", "截止")} ${shortDate(project.due)}`, tone: "done"};
-        }
-        const days = diffDays(project.due, today);
-        if (days < 0) {
-            return {text: fmt(t("projectOverdueDays", "已逾期 {n} 天"), {n: -days}), tone: "overdue"};
-        }
-        if (days === 0) {
-            return {text: t("projectDueToday", "今天截止"), tone: "today"};
-        }
-        return {text: fmt(t("projectRemainDays", "剩余 {n} 天"), {n: days}), tone: "normal"};
-    }
-
     private projectCardView(project: ThProject, today: ISODate, inbox = false): ProjectCardView {
         const statsRows = inbox
             ? this.rows.map((row) => (row.data.kind === "task" && !row.data.projectId
@@ -3421,6 +3391,28 @@ export class DashboardView {
         });
     }
 
+    private appendProjectDetail(parent: HTMLElement, project: ThProject, today: ISODate, inbox: boolean): void {
+        const statsRows = inbox
+            ? this.rows.map((row) => (row.data.kind === "task" && !row.data.projectId
+                ? {id: row.id, data: {...row.data, projectId: project.id}}
+                : row))
+            : this.rows;
+        const stats = projectStats(project.id, statsRows, today);
+        const linked = this.rows.filter((row) => row.data.kind === "task"
+            && (inbox ? !row.data.projectId : row.data.projectId === project.id));
+        const view = buildProjectDetailView({
+            project,
+            today,
+            inbox,
+            stats,
+            linked,
+            busyIds: Array.from(this.busy),
+            t: this.t,
+        });
+        const instance = mount(ProjectDetail, {target: parent, props: {view}});
+        this.rowInstances.push(instance);
+    }
+
     private openProjectDetail(projectId: string): void {
         if (!projectId) {
             return;
@@ -3438,407 +3430,6 @@ export class DashboardView {
         }
         this.render();
         this.listEl?.scrollIntoView({block: "start", behavior: "smooth"});
-    }
-
-    private buildProjectDetail(project: ThProject, today: ISODate, inbox: boolean): HTMLElement {
-        const t = this.t;
-        const statsRows = inbox
-            ? this.rows.map((row) => (row.data.kind === "task" && !row.data.projectId
-                ? {id: row.id, data: {...row.data, projectId: project.id}}
-                : row))
-            : this.rows;
-        const stats = projectStats(project.id, statsRows, today);
-        const ms = milestoneProgress(project);
-        const dueInfo = this.projectDueInfo(project, today);
-        const linked = this.rows.filter((row) => row.data.kind === "task"
-            && (inbox ? !row.data.projectId : row.data.projectId === project.id));
-        const doingCount = linked.filter((row) => isTaskPending(row.data, today) && row.data.status === "doing").length;
-        const todoCount = Math.max(0, stats.open - doingCount);
-
-        type DetailEvent = {
-            date: ISODate;
-            op: ThLogOp;
-            rowId: string;
-            title: string;
-            from?: string;
-            to?: string;
-            order: number;
-        };
-        const events: DetailEvent[] = [];
-        let order = 0;
-        for (const row of linked) {
-            const data = row.data;
-            const taskTitle = data.title || t("unnamedTask", "未命名任务");
-            const log = data.log ?? [];
-            let hasDoneLog = false;
-            for (const entry of log) {
-                if (entry.op === "complete" || entry.op === "checkin" || (entry.op === "status" && entry.to === "done")) {
-                    hasDoneLog = true;
-                }
-                events.push({
-                    date: entry.d,
-                    op: entry.op,
-                    rowId: row.id,
-                    title: taskTitle,
-                    from: entry.from,
-                    to: entry.to,
-                    order: order++,
-                });
-            }
-            if (data.created && !log.some((entry) => entry.op === "create")) {
-                events.push({date: data.created, op: "create", rowId: row.id, title: taskTitle, order: order++});
-            }
-            const finishedDone = data.status === "done" || (data.done && !data.repeat);
-            if (finishedDone && data.doneAt && !hasDoneLog) {
-                events.push({date: data.doneAt, op: "complete", rowId: row.id, title: taskTitle, order: order++});
-            }
-        }
-        events.sort((a, b) => b.date.localeCompare(a.date) || b.order - a.order);
-
-        const completionCounts = new Map<ISODate, number>();
-        for (const event of events) {
-            const isDoneEvent = event.op === "complete" || event.op === "checkin"
-                || (event.op === "status" && event.to === "done");
-            if (isDoneEvent) {
-                completionCounts.set(event.date, (completionCounts.get(event.date) ?? 0) + 1);
-            }
-        }
-
-        const detail = el("div", "thb-project-detail");
-        const topbar = el("div", "thb-project-detail__topbar");
-        const back = el("button", "thb-project-btn thb-project-detail__back", `← ${t("projectDetailBack", "返回项目列表")}`);
-        back.type = "button";
-        back.dataset.action = "project-detail-back";
-        topbar.append(back);
-        if (!inbox) {
-            const edit = el("button", "thb-project-btn", `✎ ${t("projectDetailEdit", "编辑项目")}`);
-            edit.type = "button";
-            edit.dataset.action = "project-edit";
-            edit.dataset.projectId = project.id;
-            topbar.append(edit);
-        }
-        detail.append(topbar);
-
-        const hero = el("section", `thb-project-detail__hero is-color-${project.color}`);
-        const heroMain = el("div", "thb-project-detail__hero-main");
-        const heroTitleLine = el("div", "thb-project-detail__titleline");
-        heroTitleLine.append(el("h3", "thb-project-detail__title", inbox ? `📥 ${project.title}` : `📁 ${project.title}`));
-        if (inbox) {
-            heroTitleLine.append(
-                el("span", "thb-project-pill is-default", t("inboxProjectDefaultBadge", "默认项目")),
-                el("span", "thb-project-pill is-active", this.projectStatusText(project.status)),
-            );
-        } else {
-            heroTitleLine.append(el("span", `thb-project-pill is-${project.status}`, this.projectStatusText(project.status)));
-        }
-        const description = inbox
-            ? (project.description || t("inboxProjectDesc", "未归入其他项目的任务先放这里，可随时移入具体项目。"))
-            : project.description;
-        heroMain.append(heroTitleLine);
-        if (description) {
-            heroMain.append(el("p", "thb-project-detail__desc", description));
-        }
-        const facts = el("div", "thb-project-card__facts thb-project-detail__facts");
-        if (inbox) {
-            facts.append(el("span", "thb-project-fact", `📥 ${fmt(t("inboxProjectOpen", "{n} 项待整理"), {n: stats.open})}`));
-        } else {
-            facts.append(el("span", `thb-project-fact thb-project-fact--${dueInfo.tone}`, `📅 ${dueInfo.text}`));
-            facts.append(el("span", "thb-project-fact", `🗓 ${fmt(t("projectDetailCreated", "创建于 {date}"), {date: shortDate(project.createdAt)})}`));
-            if (ms.total > 0) {
-                facts.append(el("span", "thb-project-fact", `◆ ${ms.done}/${ms.total} ${t("projectMilestoneUnit", "里程碑")}`));
-            }
-        }
-        if (stats.focusMinutes > 0 || stats.pomodoros > 0) {
-            const focus = stats.focusMinutes > 0 ? minutesText(stats.focusMinutes, t) : `${stats.pomodoros}`;
-            facts.append(el("span", "thb-project-fact thb-project-fact--focus", `🍅 ${focus}`));
-        }
-        heroMain.append(facts);
-        const progress = el("div", "thb-project-detail__progress");
-        const pct = el("div", "thb-project-detail__percent");
-        pct.append(
-            el("strong", "", `${stats.percent}%`),
-            el("span", "", t("projectProgressLabel", "任务完成进度")),
-        );
-        const bar = el("div", "thb-project-detail__bar");
-        bar.setAttribute("role", "img");
-        bar.setAttribute("aria-label", `${t("projectStatDone", "已完成")} ${stats.done} / ${t("projectStatTotal", "全部任务")} ${stats.total}`);
-        const addBarSegment = (count: number, tone: string): void => {
-            if (count <= 0) {
-                return;
-            }
-            const segment = el("span", `thb-project-detail__bar-seg is-${tone}`);
-            segment.style.flex = `${count} 1 0`;
-            bar.append(segment);
-        };
-        addBarSegment(stats.done, "done");
-        addBarSegment(doingCount, "doing");
-        addBarSegment(todoCount, "todo");
-        addBarSegment(stats.cancelled, "cancelled");
-        if (!bar.childElementCount) {
-            bar.append(el("span", "thb-project-detail__bar-seg is-empty"));
-        }
-        const breakdown = el("div", "thb-project-detail__breakdown");
-        const addBreakItem = (tone: string, label: string, count: number): void => {
-            const item = el("span", `thb-project-detail__breakdown-item is-${tone}`);
-            item.append(el("i", "thb-project-detail__breakdown-dot"), document.createTextNode(`${label} ${count}`));
-            breakdown.append(item);
-        };
-        addBreakItem("done", t("projectStatDone", "已完成"), stats.done);
-        addBreakItem("doing", statusText("doing", t), doingCount);
-        addBreakItem("todo", statusText("todo", t), todoCount);
-        if (stats.cancelled > 0) {
-            addBreakItem("cancelled", statusText("cancelled", t), stats.cancelled);
-        }
-        progress.append(pct, bar, breakdown);
-        hero.append(heroMain, progress);
-        detail.append(hero);
-
-        const layout = el("div", "thb-project-detail__layout");
-
-        // GitHub 风格近 12 周完成动态：月份、星期标识，格子随宽度均匀铺开
-        const activityCard = el("section", "thb-project-panel thb-project-heatcard");
-        const heatHead = el("div", "thb-project-panel__head");
-        const heatMeta = el("div", "thb-project-heat-meta");
-        const heatLegend = el("div", "thb-project-heatmap__legend");
-        heatLegend.append(el("span", "", t("projectHeatmapLess", "少")));
-        for (let level = 0; level <= 4; level++) {
-            heatLegend.append(el("span", `thb-project-heatmap__cell is-level-${level}`));
-        }
-        heatLegend.append(el("span", "", t("projectHeatmapMore", "多")));
-        heatMeta.append(el("span", "thb-project-panel__hint", t("projectHeatmapRange", "近 12 周")), heatLegend);
-        heatHead.append(el("h4", "thb-project-panel__title", t("projectHeatmapTitle", "完成动态")), heatMeta);
-        const heatWrap = el("div", "thb-project-heatmap");
-        const heatMonths = el("div", "thb-project-heatmap__months");
-        const heatGrid = el("div", "thb-project-heatmap__grid");
-        const heatWeekdays = el("div", "thb-project-heatmap__weekdays");
-        const weekdayNames = t("weekdaysShort", "一,二,三,四,五,六,日").split(",");
-        for (let d = 0; d < 7; d++) {
-            heatWeekdays.append(el("span", "", d === 0 || d === 2 || d === 4 ? (weekdayNames[d] ?? "").trim() : ""));
-        }
-        const heatWeeks = el("div", "thb-project-heatmap__weeks");
-        const thisWeekStart = addDays(today, -(weekdayISO(today) - 1));
-        const heatStart = addDays(thisWeekStart, -7 * 11);
-        const maxCount = Math.max(1, ...Array.from(completionCounts.values()));
-        const monthLabel = (date: ISODate): string => {
-            const [year, month] = date.split("-").map(Number);
-            try {
-                return new Intl.DateTimeFormat(undefined, {month: "short"}).format(new Date(year, month - 1, 1));
-            } catch {
-                return `${month}月`;
-            }
-        };
-        let lastMonth = "";
-        for (let w = 0; w < 12; w++) {
-            const weekStart = addDays(heatStart, w * 7);
-            const monthKey = weekStart.slice(0, 7);
-            heatMonths.append(el("span", "thb-project-heatmap__month", monthKey === lastMonth ? "" : monthLabel(weekStart)));
-            lastMonth = monthKey;
-            const col = el("div", "thb-project-heatmap__week");
-            for (let d = 0; d < 7; d++) {
-                const date = addDays(heatStart, w * 7 + d);
-                const count = completionCounts.get(date) ?? 0;
-                const level = count === 0 ? 0 : Math.max(1, Math.min(4, Math.ceil((count / maxCount) * 4)));
-                const cell = el("span", `thb-project-heatmap__cell is-level-${level}${date > today ? " is-future" : ""}`);
-                cell.title = `${date} · ${fmt(t("projectHeatmapCellTip", "完成 {n} 项任务"), {n: count})}`;
-                col.append(cell);
-            }
-            heatWeeks.append(col);
-        }
-        heatGrid.append(heatWeekdays, heatWeeks);
-        heatWrap.append(heatMonths, heatGrid);
-        activityCard.append(heatHead, heatWrap);
-        layout.append(activityCard);
-
-        // 项目时间线：按日期分组展示任务完成、创建、延期、专注等动态
-        const timelineCard = el("section", "thb-project-panel thb-project-timeline");
-        const timelineHead = el("div", "thb-project-panel__head");
-        timelineHead.append(
-            el("h4", "thb-project-panel__title", t("projectTimelineTitle", "项目时间线")),
-            el("span", "thb-project-panel__hint", fmt(t("projectTimelineCount", "{n} 条动态"), {n: events.length})),
-        );
-        const timelineBody = el("div", "thb-timeline");
-        const maxShown = 120;
-        const shownEvents = events.slice(0, maxShown);
-        const grouped = new Map<ISODate, DetailEvent[]>();
-        for (const event of shownEvents) {
-            const list = grouped.get(event.date) ?? [];
-            list.push(event);
-            grouped.set(event.date, list);
-        }
-        const describe = (event: DetailEvent): {icon: string; tone: string; verb: string; detail?: string} => {
-            const statusLabel = (value?: string): string => {
-                if (value === "todo" || value === "doing" || value === "done" || value === "cancelled") {
-                    return statusText(value, t);
-                }
-                return value ?? "";
-            };
-            if (event.op === "complete" || event.op === "checkin") {
-                return {
-                    icon: "✓",
-                    tone: "done",
-                    verb: t("timelineComplete", "完成了任务"),
-                    detail: event.to && isValidISO(event.to) && event.to !== event.from
-                        ? fmt(t("timelineNextDue", "下次：{date}"), {date: shortDate(event.to)})
-                        : undefined,
-                };
-            }
-            if (event.op === "uncomplete" || event.op === "uncheckin") {
-                return {icon: "↺", tone: "muted", verb: t("timelineUncomplete", "取消了完成")};
-            }
-            if (event.op === "create") {
-                return {icon: "✨", tone: "accent", verb: t("timelineCreate", "创建了任务")};
-            }
-            if (event.op === "postpone") {
-                const detail = event.to
-                    ? event.from && isValidISO(event.from)
-                        ? `${shortDate(event.from)} → ${shortDate(event.to)}`
-                        : fmt(t("timelinePostponeTo", "推迟到 {date}"), {date: shortDate(event.to)})
-                    : undefined;
-                return {icon: "⏰", tone: "warn", verb: t("timelinePostpone", "推迟了截止日期"), detail};
-            }
-            if (event.op === "focus") {
-                return {
-                    icon: "🍅",
-                    tone: "focus",
-                    verb: t("timelineFocus", "完成一次专注"),
-                    detail: event.to ? fmt(t("timelineFocusMinutes", "{n} 分钟"), {n: event.to}) : undefined,
-                };
-            }
-            if (event.op === "status") {
-                return {
-                    icon: "🚩",
-                    tone: event.to === "done" ? "done" : event.to === "cancelled" ? "muted" : "accent",
-                    verb: event.to === "done" ? t("timelineComplete", "完成了任务") : t("timelineStatus", "修改了任务状态"),
-                    detail: event.to === "done" ? undefined : statusLabel(event.to),
-                };
-            }
-            if (event.op === "progress") {
-                return {
-                    icon: "＋",
-                    tone: "done",
-                    verb: t("timelineProgress", "更新了进度"),
-                    detail: event.from && event.to ? `${event.from} → ${event.to}` : event.to,
-                };
-            }
-            if (event.op === "skip") {
-                return {icon: "⏭", tone: "warn", verb: t("timelineSkip", "跳过了本次")};
-            }
-            if (event.op === "unskip") {
-                return {icon: "⏮", tone: "muted", verb: t("timelineUnskip", "恢复了本次")};
-            }
-            if (event.op === "pause") {
-                return {icon: "⏸", tone: "warn", verb: t("timelinePause", "暂停了任务")};
-            }
-            if (event.op === "resume") {
-                return {icon: "▶", tone: "accent", verb: t("timelineResume", "恢复了任务")};
-            }
-            if (event.op === "edit") {
-                return {icon: "✎", tone: "muted", verb: t("timelineEdit", "修改了任务设置")};
-            }
-            return {icon: "•", tone: "muted", verb: t("timelineUpdate", "更新了任务")};
-        };
-        if (shownEvents.length === 0) {
-            timelineBody.append(el("div", "thb-timeline__empty", t("projectTimelineEmpty", "还没有项目动态。创建、完成任务或专注后，会按日期出现在这里。")));
-        } else {
-            for (const [date, dayEvents] of grouped) {
-                const day = el("div", "thb-timeline__day");
-                const dateHead = el("div", "thb-timeline__date");
-                const label = date === today
-                    ? t("today", "今天")
-                    : date === addDays(today, -1)
-                        ? t("yesterday", "昨天")
-                        : shortDate(date);
-                dateHead.append(el("span", "thb-timeline__date-dot"), el("strong", "", label), el("span", "thb-timeline__date-count", fmt(t("projectTimelineDayCount", "{n} 条"), {n: dayEvents.length})));
-                day.append(dateHead);
-                const listEl = el("div", "thb-timeline__events");
-                for (const event of dayEvents) {
-                    const meta = describe(event);
-                    const item = el("div", "thb-timeline__item");
-                    const icon = el("span", `thb-timeline__icon is-${meta.tone}`, meta.icon);
-                    const content = el("div", "thb-timeline__content");
-                    const line = el("div", "thb-timeline__line");
-                    const taskBtn = el("button", "thb-timeline__task", event.title);
-                    taskBtn.type = "button";
-                    taskBtn.dataset.action = "open";
-                    taskBtn.dataset.id = event.rowId;
-                    line.append(el("span", "thb-timeline__verb", meta.verb), taskBtn);
-                    content.append(line);
-                    if (meta.detail) {
-                        content.append(el("div", "thb-timeline__detail", meta.detail));
-                    }
-                    item.append(icon, content);
-                    listEl.append(item);
-                }
-                day.append(listEl);
-                timelineBody.append(day);
-            }
-            if (events.length > maxShown) {
-                timelineBody.append(el("div", "thb-timeline__more", fmt(t("projectTimelineMore", "仅显示最近 {n} 条动态"), {n: maxShown})));
-            }
-        }
-        timelineCard.append(timelineHead, timelineBody);
-        layout.append(timelineCard);
-
-        const side = el("aside", "thb-project-detail__side");
-        if (project.milestones.length > 0) {
-            const msPanel = el("section", "thb-project-panel");
-            const head = el("div", "thb-project-panel__head");
-            head.append(
-                el("h4", "thb-project-panel__title", t("projectMilestonesLabel", "里程碑")),
-                el("span", "thb-project-panel__hint", `${ms.done}/${ms.total}`),
-            );
-            const msList = el("div", "thb-project-detail__milestones");
-            for (const item of project.milestones) {
-                const row = el("div", `thb-project-detail__milestone${item.done ? " is-done" : ""}`);
-                row.append(
-                    el("span", "thb-project-detail__milestone-mark", item.done ? "✓" : "○"),
-                    el("span", "thb-project-detail__milestone-title", item.title),
-                );
-                if (item.due) {
-                    row.append(el("span", "thb-project-detail__milestone-due", shortDate(item.due)));
-                }
-                msList.append(row);
-            }
-            msPanel.append(head, msList);
-            side.append(msPanel);
-        }
-        const openTasks = linked
-            .filter((row) => isTaskPending(row.data, today))
-            .sort((a, b) => (a.data.due || "9999-12-31").localeCompare(b.data.due || "9999-12-31")
-                || (b.data.priority ?? 0) - (a.data.priority ?? 0)
-                || a.data.title.localeCompare(b.data.title));
-        const taskPanel = el("section", "thb-project-panel");
-        const taskHead = el("div", "thb-project-panel__head");
-        taskHead.append(
-            el("h4", "thb-project-panel__title", t("projectDetailOpenTasks", "待办任务")),
-            el("span", "thb-project-panel__hint", String(openTasks.length)),
-        );
-        taskPanel.append(taskHead);
-        if (openTasks.length === 0) {
-            taskPanel.append(el("div", "thb-project-detail__side-empty", t("projectNoTasks", "还没有待办任务")));
-        } else {
-            const taskList = el("div", "thb-project-detail__tasks");
-            for (const row of openTasks) {
-                const item = el("div", "thb-project-task");
-                item.append(this.checkButton(row, t("markDone", "标记完成")));
-                const title = el("button", "thb-project-task__title", row.data.title || t("unnamedTask", "未命名任务"));
-                title.type = "button";
-                title.dataset.action = "open";
-                title.dataset.id = row.id;
-                item.append(title);
-                if (row.data.due) {
-                    item.append(el("span", `thb-project-task__due${row.data.due < today ? " is-overdue" : row.data.due === today ? " is-today" : ""}`,
-                        `📅 ${shortDate(row.data.due)}`));
-                }
-                taskList.append(item);
-            }
-            taskPanel.append(taskList);
-        }
-        side.append(taskPanel);
-        layout.append(side);
-        detail.append(layout);
-
-        return detail;
     }
 
     private appendProjects(parent: HTMLElement, projects: ThProject[]): void {
@@ -3859,7 +3450,7 @@ export class DashboardView {
                 : projects.find((item) => item.id === this.projectDetailId);
             if (detailProject) {
                 const wrap = el("div", "thb-projects");
-                wrap.append(this.buildProjectDetail(detailProject, today, isInbox));
+                this.appendProjectDetail(wrap, detailProject, today, isInbox);
                 parent.append(wrap);
                 return;
             }

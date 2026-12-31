@@ -1,4 +1,6 @@
-import {diffDays, todayISO, type ISODate} from "../../core/date";
+import {isTaskPending} from "../../core/actions";
+import {addDays, diffDays, isValidISO, todayISO, weekdayISO, type ISODate} from "../../core/date";
+import type {ThLogOp} from "../../core/model";
 import {
     createProject,
     milestoneProgress,
@@ -6,7 +8,7 @@ import {
     type ProjectStatus,
     type ThProject,
 } from "../../core/projects";
-import {dueText, fmt, minutesText, priorityText, shortDate, type TFunc} from "../labels";
+import {dueText, fmt, minutesText, priorityText, shortDate, statusText, type TFunc} from "../labels";
 import type {BadgeView, RowLike} from "./rowModels";
 
 export interface ProjectFactView {
@@ -455,5 +457,422 @@ export function buildProjectsView(input: {
         emptyIcon: "📁",
         emptyTitle: t("projectsEmptyTitle", "还没有项目"),
         emptySub: t("projectsEmptySub", "新建一个项目，把相关任务归进来，就能看到整体进度、逾期风险和里程碑。"),
+    };
+}
+
+
+export interface ProjectDetailFactView {
+    className: string;
+    text: string;
+}
+
+export interface ProjectDetailBarSegmentView {
+    className: string;
+    flex: string;
+}
+
+export interface ProjectDetailBreakdownView {
+    className: string;
+    text: string;
+}
+
+export interface ProjectDetailHeatCellView {
+    className: string;
+    title: string;
+}
+
+export interface ProjectDetailHeatWeekView {
+    cells: ProjectDetailHeatCellView[];
+}
+
+export interface ProjectDetailEventView {
+    icon: string;
+    tone: string;
+    verb: string;
+    detail: string;
+    rowId: string;
+    title: string;
+}
+
+export interface ProjectDetailDayView {
+    label: string;
+    countText: string;
+    events: ProjectDetailEventView[];
+}
+
+export interface ProjectDetailMilestoneView {
+    className: string;
+    mark: string;
+    title: string;
+    dueText: string;
+}
+
+export interface ProjectDetailTaskView {
+    row: RowLike;
+    checkTitle: string;
+    busy: boolean;
+    title: string;
+    dueClass: string;
+    dueText: string;
+}
+
+export interface ProjectDetailViewModel {
+    projectId: string;
+    color: string;
+    inbox: boolean;
+    titleText: string;
+    showDefaultPill: boolean;
+    defaultPillText: string;
+    statusPillClass: string;
+    statusPillText: string;
+    description: string;
+    facts: ProjectDetailFactView[];
+    percentText: string;
+    progressLabel: string;
+    barAriaLabel: string;
+    barSegments: ProjectDetailBarSegmentView[];
+    breakdown: ProjectDetailBreakdownView[];
+    heatTitle: string;
+    heatRange: string;
+    heatLess: string;
+    heatMore: string;
+    heatMonths: string[];
+    heatWeekdays: string[];
+    heatWeeks: ProjectDetailHeatWeekView[];
+    timelineTitle: string;
+    timelineCountText: string;
+    timelineEmpty: string;
+    timelineDays: ProjectDetailDayView[];
+    showTimelineMore: boolean;
+    timelineMoreText: string;
+    milestones: ProjectDetailMilestoneView[];
+    milestonesLabel: string;
+    milestoneHint: string;
+    openTasksTitle: string;
+    openTasks: ProjectDetailTaskView[];
+    showOpenTasksEmpty: boolean;
+    openTasksEmptyText: string;
+    backLabel: string;
+    showEdit: boolean;
+    editLabel: string;
+}
+
+export interface ProjectDetailInput {
+    project: ThProject;
+    today: ISODate;
+    inbox: boolean;
+    stats: {
+        total: number;
+        done: number;
+        cancelled: number;
+        open: number;
+        overdue: number;
+        percent: number;
+        focusMinutes: number;
+        pomodoros: number;
+        openEstimateMinutes: number;
+    };
+    linked: RowLike[];
+    busyIds: string[];
+    t: TFunc;
+}
+
+export function buildProjectDetailView(input: ProjectDetailInput): ProjectDetailViewModel {
+    const {project, today, inbox, stats, linked, busyIds, t} = input;
+    const ms = milestoneProgress(project);
+    const dueInfo = projectDueInfo(project, today, t);
+    const doingCount = linked.filter((row) => isTaskPending(row.data, today) && row.data.status === "doing").length;
+    const todoCount = Math.max(0, stats.open - doingCount);
+
+    type DetailEvent = {
+        date: ISODate;
+        op: ThLogOp;
+        rowId: string;
+        title: string;
+        from?: string;
+        to?: string;
+        order: number;
+    };
+    const events: DetailEvent[] = [];
+    let order = 0;
+    for (const row of linked) {
+        const data = row.data;
+        const taskTitle = data.title || t("unnamedTask", "未命名任务");
+        const log = data.log ?? [];
+        let hasDoneLog = false;
+        for (const entry of log) {
+            if (entry.op === "complete" || entry.op === "checkin" || (entry.op === "status" && entry.to === "done")) {
+                hasDoneLog = true;
+            }
+            events.push({
+                date: entry.d,
+                op: entry.op,
+                rowId: row.id,
+                title: taskTitle,
+                from: entry.from,
+                to: entry.to,
+                order: order++,
+            });
+        }
+        if (data.created && !log.some((entry) => entry.op === "create")) {
+            events.push({date: data.created, op: "create", rowId: row.id, title: taskTitle, order: order++});
+        }
+        const finishedDone = data.status === "done" || (data.done && !data.repeat);
+        if (finishedDone && data.doneAt && !hasDoneLog) {
+            events.push({date: data.doneAt, op: "complete", rowId: row.id, title: taskTitle, order: order++});
+        }
+    }
+    events.sort((a, b) => b.date.localeCompare(a.date) || b.order - a.order);
+
+    const completionCounts = new Map<ISODate, number>();
+    for (const event of events) {
+        const isDoneEvent = event.op === "complete" || event.op === "checkin"
+            || (event.op === "status" && event.to === "done");
+        if (isDoneEvent) {
+            completionCounts.set(event.date, (completionCounts.get(event.date) ?? 0) + 1);
+        }
+    }
+
+    const facts: ProjectDetailFactView[] = [];
+    if (inbox) {
+        facts.push({className: "thb-project-fact", text: `📥 ${fmt(t("inboxProjectOpen", "{n} 项待整理"), {n: stats.open})}`});
+    } else {
+        facts.push({className: `thb-project-fact thb-project-fact--${dueInfo.tone}`, text: `📅 ${dueInfo.text}`});
+        facts.push({className: "thb-project-fact", text: `🗓 ${fmt(t("projectDetailCreated", "创建于 {date}"), {date: shortDate(project.createdAt)})}`});
+        if (ms.total > 0) {
+            facts.push({className: "thb-project-fact", text: `◆ ${ms.done}/${ms.total} ${t("projectMilestoneUnit", "里程碑")}`});
+        }
+    }
+    if (stats.focusMinutes > 0 || stats.pomodoros > 0) {
+        const focus = stats.focusMinutes > 0 ? minutesText(stats.focusMinutes, t) : `${stats.pomodoros}`;
+        facts.push({className: "thb-project-fact thb-project-fact--focus", text: `🍅 ${focus}`});
+    }
+
+    const barSegments: ProjectDetailBarSegmentView[] = [];
+    const addBarSegment = (count: number, tone: string): void => {
+        if (count <= 0) {
+            return;
+        }
+        barSegments.push({className: `thb-project-detail__bar-seg is-${tone}`, flex: `${count} 1 0`});
+    };
+    addBarSegment(stats.done, "done");
+    addBarSegment(doingCount, "doing");
+    addBarSegment(todoCount, "todo");
+    addBarSegment(stats.cancelled, "cancelled");
+    if (barSegments.length === 0) {
+        barSegments.push({className: "thb-project-detail__bar-seg is-empty", flex: "1 1 0"});
+    }
+
+    const breakdown: ProjectDetailBreakdownView[] = [
+        {className: "thb-project-detail__breakdown-item is-done", text: `${t("projectStatDone", "已完成")} ${stats.done}`},
+        {className: "thb-project-detail__breakdown-item is-doing", text: `${statusText("doing", t)} ${doingCount}`},
+        {className: "thb-project-detail__breakdown-item is-todo", text: `${statusText("todo", t)} ${todoCount}`},
+    ];
+    if (stats.cancelled > 0) {
+        breakdown.push({
+            className: "thb-project-detail__breakdown-item is-cancelled",
+            text: `${statusText("cancelled", t)} ${stats.cancelled}`,
+        });
+    }
+
+    const heatWeekdays = t("weekdaysShort", "一,二,三,四,五,六,日").split(",")
+        .map((name, d) => (d === 0 || d === 2 || d === 4 ? name.trim() : ""));
+    const thisWeekStart = addDays(today, -(weekdayISO(today) - 1));
+    const heatStart = addDays(thisWeekStart, -7 * 11);
+    const maxCount = Math.max(1, ...Array.from(completionCounts.values()));
+    const monthLabel = (date: ISODate): string => {
+        const [year, month] = date.split("-").map(Number);
+        try {
+            return new Intl.DateTimeFormat(undefined, {month: "short"}).format(new Date(year, month - 1, 1));
+        } catch {
+            return `${month}月`;
+        }
+    };
+    const heatMonths: string[] = [];
+    const heatWeeks: ProjectDetailHeatWeekView[] = [];
+    let lastMonth = "";
+    for (let w = 0; w < 12; w++) {
+        const weekStart = addDays(heatStart, w * 7);
+        const monthKey = weekStart.slice(0, 7);
+        heatMonths.push(monthKey === lastMonth ? "" : monthLabel(weekStart));
+        lastMonth = monthKey;
+        const cells: ProjectDetailHeatCellView[] = [];
+        for (let d = 0; d < 7; d++) {
+            const date = addDays(heatStart, w * 7 + d);
+            const count = completionCounts.get(date) ?? 0;
+            const level = count === 0 ? 0 : Math.max(1, Math.min(4, Math.ceil((count / maxCount) * 4)));
+            cells.push({
+                className: `thb-project-heatmap__cell is-level-${level}${date > today ? " is-future" : ""}`,
+                title: `${date} · ${fmt(t("projectHeatmapCellTip", "完成 {n} 项任务"), {n: count})}`,
+            });
+        }
+        heatWeeks.push({cells});
+    }
+
+    const describe = (event: DetailEvent): {icon: string; tone: string; verb: string; detail: string} => {
+        const statusLabel = (value?: string): string => {
+            if (value === "todo" || value === "doing" || value === "done" || value === "cancelled") {
+                return statusText(value, t);
+            }
+            return value ?? "";
+        };
+        if (event.op === "complete" || event.op === "checkin") {
+            return {
+                icon: "✓",
+                tone: "done",
+                verb: t("timelineComplete", "完成了任务"),
+                detail: event.to && isValidISO(event.to) && event.to !== event.from
+                    ? fmt(t("timelineNextDue", "下次：{date}"), {date: shortDate(event.to)})
+                    : "",
+            };
+        }
+        if (event.op === "uncomplete" || event.op === "uncheckin") {
+            return {icon: "↺", tone: "muted", verb: t("timelineUncomplete", "取消了完成"), detail: ""};
+        }
+        if (event.op === "create") {
+            return {icon: "✨", tone: "accent", verb: t("timelineCreate", "创建了任务"), detail: ""};
+        }
+        if (event.op === "postpone") {
+            const detail = event.to
+                ? event.from && isValidISO(event.from)
+                    ? `${shortDate(event.from)} → ${shortDate(event.to)}`
+                    : fmt(t("timelinePostponeTo", "推迟到 {date}"), {date: shortDate(event.to)})
+                : "";
+            return {icon: "⏰", tone: "warn", verb: t("timelinePostpone", "推迟了截止日期"), detail};
+        }
+        if (event.op === "focus") {
+            return {
+                icon: "🍅",
+                tone: "focus",
+                verb: t("timelineFocus", "完成一次专注"),
+                detail: event.to ? fmt(t("timelineFocusMinutes", "{n} 分钟"), {n: Number(event.to)}) : "",
+            };
+        }
+        if (event.op === "status") {
+            return {
+                icon: "🚩",
+                tone: event.to === "done" ? "done" : event.to === "cancelled" ? "muted" : "accent",
+                verb: event.to === "done" ? t("timelineComplete", "完成了任务") : t("timelineStatus", "修改了任务状态"),
+                detail: event.to === "done" ? "" : statusLabel(event.to),
+            };
+        }
+        if (event.op === "progress") {
+            return {
+                icon: "＋",
+                tone: "done",
+                verb: t("timelineProgress", "更新了进度"),
+                detail: event.from && event.to ? `${event.from} → ${event.to}` : (event.to ?? ""),
+            };
+        }
+        if (event.op === "skip") {
+            return {icon: "⏭", tone: "warn", verb: t("timelineSkip", "跳过了本次"), detail: ""};
+        }
+        if (event.op === "unskip") {
+            return {icon: "⏮", tone: "muted", verb: t("timelineUnskip", "恢复了本次"), detail: ""};
+        }
+        if (event.op === "pause") {
+            return {icon: "⏸", tone: "warn", verb: t("timelinePause", "暂停了任务"), detail: ""};
+        }
+        if (event.op === "resume") {
+            return {icon: "▶", tone: "accent", verb: t("timelineResume", "恢复了任务"), detail: ""};
+        }
+        if (event.op === "edit") {
+            return {icon: "✎", tone: "muted", verb: t("timelineEdit", "修改了任务设置"), detail: ""};
+        }
+        return {icon: "•", tone: "muted", verb: t("timelineUpdate", "更新了任务"), detail: ""};
+    };
+
+    const timelineDays: ProjectDetailDayView[] = [];
+    const maxShown = 120;
+    const shownEvents = events.slice(0, maxShown);
+    const grouped = new Map<ISODate, DetailEvent[]>();
+    for (const event of shownEvents) {
+        const list = grouped.get(event.date) ?? [];
+        list.push(event);
+        grouped.set(event.date, list);
+    }
+    for (const [date, dayEvents] of grouped) {
+        const label = date === today
+            ? t("today", "今天")
+            : date === addDays(today, -1)
+                ? t("yesterday", "昨天")
+                : shortDate(date);
+        timelineDays.push({
+            label,
+            countText: fmt(t("projectTimelineDayCount", "{n} 条"), {n: dayEvents.length}),
+            events: dayEvents.map((event) => {
+                const meta = describe(event);
+                return {...meta, rowId: event.rowId, title: event.title};
+            }),
+        });
+    }
+
+    const milestones: ProjectDetailMilestoneView[] = project.milestones.map((item) => ({
+        className: `thb-project-detail__milestone${item.done ? " is-done" : ""}`,
+        mark: item.done ? "✓" : "○",
+        title: item.title,
+        dueText: item.due ? shortDate(item.due) : "",
+    }));
+
+    const openTasks: ProjectDetailTaskView[] = linked
+        .filter((row) => isTaskPending(row.data, today))
+        .sort((a, b) => (a.data.due || "9999-12-31").localeCompare(b.data.due || "9999-12-31")
+            || (b.data.priority ?? 0) - (a.data.priority ?? 0)
+            || a.data.title.localeCompare(b.data.title))
+        .map((row) => {
+            const due = row.data.due;
+            return {
+                row,
+                checkTitle: t("markDone", "标记完成"),
+                busy: busyIds.includes(row.id),
+                title: row.data.title || t("unnamedTask", "未命名任务"),
+                dueClass: `thb-project-task__due${due && due < today ? " is-overdue" : due === today ? " is-today" : ""}`,
+                dueText: due ? `📅 ${shortDate(due)}` : "",
+            };
+        });
+
+    const description = (inbox
+        ? (project.description || t("inboxProjectDesc", "未归入其他项目的任务先放这里，可随时移入具体项目。"))
+        : project.description) ?? "";
+
+    return {
+        projectId: project.id,
+        color: project.color,
+        inbox,
+        titleText: `${inbox ? "📥" : "📁"} ${project.title}`,
+        showDefaultPill: inbox,
+        defaultPillText: t("inboxProjectDefaultBadge", "默认项目"),
+        statusPillClass: `thb-project-pill is-${inbox ? "active" : project.status}`,
+        statusPillText: projectStatusText(project.status, t),
+        description,
+        facts,
+        percentText: `${stats.percent}%`,
+        progressLabel: t("projectProgressLabel", "任务完成进度"),
+        barAriaLabel: `${t("projectStatDone", "已完成")} ${stats.done} / ${t("projectStatTotal", "全部任务")} ${stats.total}`,
+        barSegments,
+        breakdown,
+        heatTitle: t("projectHeatmapTitle", "完成动态"),
+        heatRange: t("projectHeatmapRange", "近 12 周"),
+        heatLess: t("projectHeatmapLess", "少"),
+        heatMore: t("projectHeatmapMore", "多"),
+        heatMonths,
+        heatWeekdays,
+        heatWeeks,
+        timelineTitle: t("projectTimelineTitle", "项目时间线"),
+        timelineCountText: fmt(t("projectTimelineCount", "{n} 条动态"), {n: events.length}),
+        timelineEmpty: t("projectTimelineEmpty", "还没有项目动态。创建、完成任务或专注后，会按日期出现在这里。"),
+        timelineDays,
+        showTimelineMore: events.length > maxShown,
+        timelineMoreText: fmt(t("projectTimelineMore", "仅显示最近 {n} 条动态"), {n: maxShown}),
+        milestones,
+        milestonesLabel: t("projectMilestonesLabel", "里程碑"),
+        milestoneHint: `${ms.done}/${ms.total}`,
+        openTasksTitle: t("projectDetailOpenTasks", "待办任务"),
+        openTasks,
+        showOpenTasksEmpty: openTasks.length === 0,
+        openTasksEmptyText: t("projectNoTasks", "还没有待办任务"),
+        backLabel: `← ${t("projectDetailBack", "返回项目列表")}`,
+        showEdit: !inbox,
+        editLabel: `✎ ${t("projectDetailEdit", "编辑项目")}`,
     };
 }
