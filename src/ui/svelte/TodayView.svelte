@@ -145,7 +145,7 @@ let {view}: Props = $props();
             <div class="thb-focus-picker">
                 <div class="thb-focus-picker__head">
                     <span>{view.pickerHint}</span>
-                    <button class="thb-mini-btn" type="button" data-action="focus-close">{view.t("close", "关闭")}</button>
+                    <button class="thb-mini-btn" type="button" data-action="focus-picker-close">{view.t("close", "关闭")}</button>
                 </div>
                 {#if view.pickerEmpty}
                     <div class="thb-inline-empty">{view.t("focusNoCandidates", "没有待办任务可选")}</div>

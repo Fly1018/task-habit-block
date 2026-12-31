@@ -179,6 +179,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
     private docTaskScanning = false;
     private lastDocTaskScanAt = 0;
     private reminderTimer: number | null = null;
+    private startupTimer: number | null = null;
     private icsTimer: number | null = null;
     private icsAutoTimer: number | null = null;
     private icsNextAutoUploadAt: number | undefined;
@@ -509,7 +510,8 @@ export default class TaskHabitBlockPlugin extends Plugin {
             this.checkReminder();
             this.checkFeishuSync();
         }, 60_000);
-        window.setTimeout(() => {
+        this.startupTimer = window.setTimeout(() => {
+            this.startupTimer = null;
             this.checkReminder();
             this.checkFeishuSync();
         }, 8000);
@@ -584,6 +586,10 @@ export default class TaskHabitBlockPlugin extends Plugin {
         if (this.reminderTimer !== null) {
             window.clearInterval(this.reminderTimer);
             this.reminderTimer = null;
+        }
+        if (this.startupTimer !== null) {
+            window.clearTimeout(this.startupTimer);
+            this.startupTimer = null;
         }
         this.removeTopBar(TOPBAR_ID);
         this.pomodoro?.destroy();

@@ -345,6 +345,7 @@ export class DashboardView {
     private readonly openApiState: OpenApiUiState = defaultOpenApiUiState();
     private readonly delayedTimers: number[] = [];
     private refreshing: Promise<void> | null = null;
+    private destroyed = false;
     /**
      * 刚在面板里勾选过的行：内核的 SQL 索引比 writeEntity 返回略慢，
      * 期间收到的 ws-main 刷新可能读到旧内容，用本地新状态临时覆盖，稍后再对账。
@@ -679,13 +680,13 @@ export class DashboardView {
                 return;
             }
             this.positionVctlMenu(menu);
-        }, true);
+        }, {capture: true, signal});
         const closeVctlMenus = (): void => {
             this.container.querySelectorAll<HTMLDetailsElement>("details.thb-vctlmenu[open]").forEach((menu) => {
                 menu.open = false;
             });
         };
-        this.container.addEventListener("scroll", closeVctlMenus, true);
+        this.container.addEventListener("scroll", closeVctlMenus, {capture: true, signal});
         window.addEventListener("resize", closeVctlMenus, {signal});
     }
 
@@ -718,10 +719,10 @@ export class DashboardView {
             this.settingsJumpTarget = null;
             this.miscDocSearch = "";
             this.miscSelectedDocId = (this.deps.getSettings().quickAddDocId ?? "").trim();
-            if (!this.miscDocsLoaded && !this.miscLoadingDocs) {
-                this.miscLoadingDocs = true;
-                void this.loadMiscDocs();
-            }
+        }
+        if (!this.miscDocsLoaded && !this.miscLoadingDocs) {
+            this.miscLoadingDocs = true;
+            void this.loadMiscDocs();
         }
         this.focusModalOpen = false;
         this.renderFocusModal();
@@ -1402,7 +1403,7 @@ export class DashboardView {
                 this.todayPickerOpen = !this.todayPickerOpen;
                 this.render();
                 return;
-            case "focus-close":
+            case "focus-picker-close":
                 this.todayPickerOpen = false;
                 this.render();
                 return;
@@ -1917,6 +1918,9 @@ export class DashboardView {
             this.scheduleReconcile(RECONCILE_MS);
         } catch (error) {
             this.optimistic.delete(row.id);
+            if (this.destroyed) {
+                return;
+            }
             const message = (error as {msg?: string} | null)?.msg || this.t("writeFailed", "写入块失败");
             showMessage(message, 5000, "error");
         } finally {
@@ -1927,11 +1931,17 @@ export class DashboardView {
 
     /** 写入后延迟对账：等内核 SQL 索引追上，再以索引结果为准；未追上则保留本地状态并继续重试。 */
     private scheduleReconcile(delay: number): void {
+        if (this.destroyed) {
+            return;
+        }
         if (this.reconcileTimer !== null) {
             window.clearTimeout(this.reconcileTimer);
         }
         this.reconcileTimer = window.setTimeout(() => {
             this.reconcileTimer = null;
+            if (this.destroyed) {
+                return;
+            }
             this.reconcileAttempts += 1;
             void this.refresh(false);
         }, delay);
@@ -1966,6 +1976,9 @@ export class DashboardView {
 
     /** 重新从内核拉取全部任务/习惯块。 */
     async refresh(showLoading = true): Promise<void> {
+        if (this.destroyed) {
+            return;
+        }
         if (this.refreshing) {
             return this.refreshing;
         }
@@ -1976,15 +1989,24 @@ export class DashboardView {
         this.refreshing = (async () => {
             try {
                 const result = await this.deps.fetchRows();
+                if (this.destroyed) {
+                    return;
+                }
                 this.rows = this.applyOptimistic(result.rows);
                 this.truncated = result.truncated;
                 this.loaded = true;
             } catch (error) {
+                if (this.destroyed) {
+                    return;
+                }
                 const message = (error as {msg?: string} | null)?.msg || this.t("loadFailed", "加载任务习惯块失败");
                 showMessage(message, 5000, "error");
             } finally {
                 this.loading = false;
                 this.refreshing = null;
+                if (this.destroyed) {
+                    return;
+                }
                 this.render();
                 // 索引还没追上：稍后再对账一次（受 TTL 与次数上限约束，不会无限重试）
                 if (this.optimistic.size > 0 && this.reconcileTimer === null && this.reconcileAttempts < MAX_RECONCILE_ATTEMPTS) {
@@ -1996,6 +2018,10 @@ export class DashboardView {
     }
 
     destroy(): void {
+        if (this.destroyed) {
+            return;
+        }
+        this.destroyed = true;
         this.controller.abort();
         this.clearRowInstances();
         if (this.shellInstance) {
@@ -2385,6 +2411,9 @@ export class DashboardView {
     }
 
     private render(): void {
+        if (this.destroyed) {
+            return;
+        }
         if (this.embed) {
             this.renderEmbedded();
             return;
