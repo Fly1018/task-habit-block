@@ -68,17 +68,11 @@ import {
     resolveTaskView,
     shiftMonthKey,
     sortTaskRows,
-    TASK_DENSITIES,
-    TASK_SORT_KEYS,
     TASK_VIEW_MODES,
     toggleEnabledTaskView,
     toggleTaskSortCriterion,
     toggleTaskSortCriterionDir,
-    type TaskDensity,
-    type TaskGroupMode,
     type TaskProjectGroup,
-    type TaskSortCriterionKey,
-    type TaskSortKey,
     type TaskViewMode,
 } from "../core/taskViews";
 import {
@@ -137,10 +131,12 @@ import ProjectDetail from "./svelte/ProjectDetail.svelte";
 import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
+import ViewBar from "./svelte/ViewBar.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
 import {buildInboxViewModel} from "./svelte/inboxModels";
+import {buildViewBarView, TASK_VIEW_ICONS, type ViewBarView} from "./svelte/viewBarModels";
 import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
@@ -250,42 +246,6 @@ const MAX_RECONCILE_ATTEMPTS = 8;
 const TASK_VIEW_STORAGE_KEY = "thb-task-view-v1";
 /** v0.24 周视图的展示偏好（只影响展示，不存任务数据）。 */
 const WEEK_SHOW_HABITS_STORAGE_KEY = "thb-week-show-habits-v1";
-
-const TASK_VIEW_ICONS: Record<TaskViewMode, string> = {
-    list: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5.4 4h7.2M5.4 8h7.2M5.4 12h7.2"/><circle cx="2.7" cy="4" r="1" fill="currentColor" stroke="none"/><circle cx="2.7" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="2.7" cy="12" r="1" fill="currentColor" stroke="none"/></svg>',
-    kanban: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.2" width="3.2" height="11.6" rx="1"/><rect x="6.4" y="2.2" width="3.2" height="8" rx="1"/><rect x="11" y="2.2" width="3.2" height="10" rx="1"/></svg>',
-    matrix: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>',
-    calendar: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.3 1.8v2.6M10.7 1.8v2.6"/></svg>',
-    timeline: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4 2v12"/><circle cx="4" cy="4.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="11.8" r="1.4" fill="currentColor" stroke="none"/><path d="M6.8 4.2h6M6.8 8h4.5M6.8 11.8h5.5"/></svg>',
-    table: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.6"/><path d="M2 6h12M2 9.5h12M6.2 6v7.5"/></svg>',
-    week: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M6 2.8v10.4M10 2.8v10.4M1.8 6.2h12.4"/></svg>',
-};
-
-const TASK_VIEW_LABELS: Record<TaskViewMode, [string, string]> = {
-    list: ["taskViewList", "列表"],
-    kanban: ["taskViewKanban", "看板"],
-    matrix: ["taskViewMatrix", "四象限"],
-    calendar: ["taskViewCalendar", "日历"],
-    timeline: ["taskViewTimeline", "时间线"],
-    table: ["taskViewTable", "表格"],
-    week: ["taskViewWeek", "周视图"],
-};
-
-const TASK_SORT_LABELS: Record<TaskSortKey, [string, string, string, string]> = {
-    smart: ["taskSortSmart", "智能排序", "taskSortSmartHint", "默认顺序：未完成 → 逾期 → 截止日期 → 优先级"],
-    due: ["taskSortDue", "截止日期", "taskSortDueHint", "按截止日期由早到晚，无日期排最后"],
-    priority: ["taskSortPriority", "优先级", "taskSortPriorityHint", "按优先级高低排列"],
-    status: ["taskSortStatus", "状态", "taskSortStatusHint", "待办 → 进行中 → 已完成 → 已取消"],
-    project: ["taskSortProject", "项目", "taskSortProjectHint", "按所属项目名称排列，未归入项目排最后"],
-    estimate: ["taskSortEstimate", "预计耗时", "taskSortEstimateHint", "按预计耗时由短到长，未填写排最后"],
-    created: ["taskSortCreated", "创建日期", "taskSortCreatedHint", "按创建日期由新到旧"],
-    title: ["taskSortTitle", "标题", "taskSortTitleHint", "按任务标题字母 / 拼音顺序"],
-};
-
-const TASK_VIEW_SORT_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.2v11.4M2.6 4.6 5 2.2l2.4 2.4M11 13.8V2.4M8.6 11.4 11 13.8l2.4-2.4"/></svg>';
-const TASK_VIEW_GROUP_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 4.2h3.1l1.1 1.4h7.4v7.2H2.2z"/><path d="M2.2 4.2V2.9h3l1 1.3"/></svg>';
-
-const TASK_VIEW_MANAGE_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2"/></svg>';
 
 interface TaskFilters {
     status: StatusFilter;
@@ -412,6 +372,8 @@ export class DashboardView {
     private bulkInstance: Record<string, any> | null = null;
     private rowInstances: Record<string, any>[] = [];
     private viewBarEl: HTMLElement | null = null;
+    private viewBarProps: {view: ViewBarView} | null = null;
+    private viewBarInstance: Record<string, any> | null = null;
     private taskView: TaskViewMode = "list";
     /** 视图管理面板是否展开（总览面板与嵌入块各自记忆展开状态）。 */
     private viewManageOpen = false;
@@ -546,6 +508,18 @@ export class DashboardView {
 
         this.viewBarEl = el("div", "thb-viewbar");
         this.viewBarEl.hidden = true;
+        this.viewBarProps = createReactiveProps<{view: ViewBarView}>({view: buildViewBarView({
+            enabled: ["list"],
+            taskView: "list",
+            group: DEFAULT_TASK_GROUP_MODE,
+            criteria: [],
+            density: DEFAULT_TASK_DENSITY,
+            viewManageOpen: false,
+            sortMenuOpen: false,
+            viewSettingsOpen: false,
+            t,
+        })});
+        this.viewBarInstance = mount(ViewBar, {target: this.viewBarEl, props: this.viewBarProps});
 
         // 第一层工具条：任务分类 + 视图切换 + 分组 / 排序 / 密度，合并为同一行
         const taskbar = el("div", "thb-taskbar");
@@ -2547,7 +2521,7 @@ export class DashboardView {
             void unmount(this.footerInstance);
             this.footerInstance = null;
         }
-        for (const instance of [this.summaryInstance, this.tabsInstance, this.subTabsInstance, this.filtersInstance, this.bulkInstance]) {
+        for (const instance of [this.summaryInstance, this.tabsInstance, this.subTabsInstance, this.filtersInstance, this.bulkInstance, this.viewBarInstance]) {
             if (instance) {
                 void unmount(instance);
             }
@@ -2557,6 +2531,8 @@ export class DashboardView {
         this.subTabsInstance = null;
         this.filtersInstance = null;
         this.bulkInstance = null;
+        this.viewBarInstance = null;
+        this.viewBarProps = null;
         this.clearRowInstances();
         this.footerAnchor?.remove();
         this.footerAnchor = null;
@@ -3877,365 +3853,27 @@ export class DashboardView {
         }
     }
 
-    /** 视图管理面板：逐个开关视图；两处（总览面板与文档内嵌入块）共用同一份启用设置。 */
-    private buildViewManage(enabled: TaskViewMode[]): HTMLElement {
-        const t = this.t;
-        const panel = el("div", "thb-viewmanage");
-        const head = el("div", "thb-viewmanage__head");
-        const heading = el("div", "thb-viewmanage__heading");
-        heading.append(
-            el("span", "thb-viewmanage__title", t("taskViewManageTitle", "显示的视图")),
-            el("span", "thb-viewmanage__sub", t("taskViewManageHint", "关闭后立即从切换条隐藏 · 至少保留 1 个")),
-        );
-        const reset = el("button", "thb-viewmanage__reset", t("taskViewManageReset", "恢复全部"));
-        reset.type = "button";
-        reset.dataset.action = "view-manage-reset";
-        reset.disabled = enabled.length >= TASK_VIEW_MODES.length;
-        head.append(heading, reset);
-        panel.append(head);
-
-        const grid = el("div", "thb-viewmanage__grid");
-        for (const mode of TASK_VIEW_MODES) {
-            const [key, fallback] = TASK_VIEW_LABELS[mode];
-            const label = t(key, fallback);
-            const on = enabled.includes(mode);
-            const lastOne = on && enabled.length <= 1;
-            const item = el("button", `thb-viewmanage__item${on ? " is-on" : " is-off"}`);
-            item.type = "button";
-            item.dataset.action = "view-manage-toggle-mode";
-            item.dataset.view = mode;
-            item.setAttribute("role", "switch");
-            item.setAttribute("aria-checked", on ? "true" : "false");
-            item.disabled = lastOne;
-            item.title = lastOne
-                ? t("taskViewManageLast", "至少保留一个视图")
-                : `${label} · ${on ? t("taskViewManageHide", "点击隐藏") : t("taskViewManageShow", "点击显示")}`;
-            const icon = el("span", "thb-viewmanage__icon");
-            icon.innerHTML = TASK_VIEW_ICONS[mode];
-            icon.setAttribute("aria-hidden", "true");
-            const track = el("span", "thb-viewmanage__switch");
-            track.setAttribute("aria-hidden", "true");
-            item.append(icon, el("span", "thb-viewmanage__label", label), track);
-            grid.append(item);
-        }
-        panel.append(grid);
-        return panel;
-    }
-
-    /** 所有任务视图共用的「分类 / 排序」工具条。 */
-    private buildTaskPrefsBar(): HTMLElement {
-        const t = this.t;
-        const settings = this.deps.getSettings();
-        const group = settings.taskGroupMode;
-        const wrap = el("div", "thb-taskprefs");
-
-        const groupCtl = el("div", "thb-taskprefs__seg");
-        groupCtl.setAttribute("role", "group");
-        groupCtl.setAttribute("aria-label", t("taskGroupLabel", "分类"));
-        const groupLead = el("span", "thb-taskprefs__lead");
-        groupLead.innerHTML = TASK_VIEW_GROUP_ICON;
-        groupLead.setAttribute("aria-hidden", "true");
-        groupLead.title = t("taskGroupLabel", "分类");
-        groupCtl.append(groupLead);
-        // 周视图额外提供「按天」分组；普通视图只展示项目 / 不分组
-        const groupModes: TaskGroupMode[] = this.taskView === "week" ? ["day", "project", "none"] : ["project", "none"];
-        for (const mode of groupModes) {
-            const button = el("button", `thb-taskprefs__chip${group === mode ? " is-active" : ""}`);
-            button.type = "button";
-            button.dataset.action = "task-group";
-            button.dataset.groupMode = mode;
-            button.setAttribute("aria-pressed", group === mode ? "true" : "false");
-            button.title = mode === "project"
-                ? t("taskGroupByProjectTitle", "按项目分类展示任务")
-                : mode === "day"
-                    ? t("taskGroupByDayTitle", "按天分组：周一至周日每天一列（周视图）")
-                    : t("taskGroupNoneTitle", "不分组，平铺展示任务");
-            button.textContent = mode === "project"
-                ? t("taskGroupProject", "按项目")
-                : mode === "day"
-                    ? t("taskGroupDay", "按天")
-                    : t("taskGroupNone", "不分组");
-            groupCtl.append(button);
-        }
-
-        const criteria = normalizeTaskSorts(settings.taskSorts);
-        const primary = criteria[0];
-        const sortBtn = el("button", `thb-sortbtn${this.sortMenuOpen ? " is-open" : ""}${criteria.length > 1 ? " is-multi" : ""}`);
-        sortBtn.type = "button";
-        sortBtn.dataset.action = "task-sort-toggle";
-        sortBtn.setAttribute("aria-expanded", this.sortMenuOpen ? "true" : "false");
-        sortBtn.setAttribute("aria-haspopup", "menu");
-        sortBtn.title = t("taskSortToggleTitle", "选择排序条件（可多选，按顺序依次比较）");
-        const sortIcon = el("span", "thb-sortbtn__icon");
-        sortIcon.innerHTML = TASK_VIEW_SORT_ICON;
-        sortIcon.setAttribute("aria-hidden", "true");
-        let sortLabel: string;
-        if (criteria.length === 0 || !primary) {
-            sortLabel = fmt(t("taskSortButton", "排序 · {name}"), {
-                name: t(TASK_SORT_LABELS.smart[0], TASK_SORT_LABELS.smart[1]),
-            });
-        } else if (criteria.length === 1) {
-            const def = TASK_SORT_LABELS[primary.key];
-            sortLabel = fmt(t("taskSortButton", "排序 · {name}"), {name: t(def[0], def[1])});
-        } else {
-            sortLabel = fmt(t("taskSortButtonMulti", "排序 · {count} 个条件"), {count: String(criteria.length)});
-        }
-        const sortText = el("span", "thb-sortbtn__label", sortLabel);
-        sortBtn.append(sortIcon, sortText);
-        if (criteria.length > 1) {
-            sortBtn.append(el("span", "thb-sortbtn__count", String(criteria.length)));
-        }
-
-        const dir = primary?.dir ?? "asc";
-        const dirBtn = el("button", `thb-sortdir${criteria.length === 0 ? " is-disabled" : ""}`);
-        dirBtn.type = "button";
-        dirBtn.dataset.action = "task-sort-dir";
-        dirBtn.disabled = criteria.length === 0;
-        dirBtn.title = criteria.length === 0
-            ? t("taskSortDirSmartHint", "智能排序无需切换方向，选择其它条件后可切换升序 / 降序")
-            : fmt(t("taskSortDirTitle", "当前{dir}，点击切换"), {
-                dir: dir === "asc" ? t("taskSortDirAsc", "升序") : t("taskSortDirDesc", "降序"),
-            });
-        dirBtn.setAttribute("aria-label", dirBtn.title);
-        dirBtn.textContent = dir === "asc"
-            ? `↑ ${t("taskSortDirAsc", "升序")}`
-            : `↓ ${t("taskSortDirDesc", "降序")}`;
-
-        const density = normalizeTaskDensity(settings.taskDensity);
-        const densityCtl = el("div", "thb-density");
-        densityCtl.setAttribute("role", "group");
-        densityCtl.setAttribute("aria-label", t("taskDensityLabel", "显示密度"));
-        const densityLabels: Record<TaskDensity, string> = {
-            compact: t("taskDensityCompact", "紧凑"),
-            standard: t("taskDensityStandard", "标准"),
-            comfortable: t("taskDensityComfortable", "宽松"),
-        };
-        for (const key of TASK_DENSITIES) {
-            const button = el("button", `thb-density__btn${density === key ? " is-active" : ""}`, densityLabels[key]);
-            button.type = "button";
-            button.dataset.action = "task-density";
-            button.dataset.density = key;
-            button.setAttribute("aria-pressed", density === key ? "true" : "false");
-            button.title = key === "compact"
-                ? t("taskDensityCompactHint", "更紧凑，一屏显示更多任务")
-                : key === "comfortable"
-                    ? t("taskDensityComfortableHint", "更宽松，行距和留白更大")
-                    : t("taskDensityStandardHint", "标准密度，默认间距");
-            densityCtl.append(button);
-        }
-
-        const groupLabel = group === "project"
-            ? t("taskGroupProject", "按项目")
-            : group === "day"
-                ? t("taskGroupDay", "按天")
-                : t("taskGroupNone", "不分组");
-        let sortName: string;
-        if (criteria.length === 0 || !primary) {
-            sortName = t(TASK_SORT_LABELS.smart[0], TASK_SORT_LABELS.smart[1]);
-        } else if (criteria.length === 1) {
-            const def = TASK_SORT_LABELS[primary.key];
-            sortName = t(def[0], def[1]);
-        } else {
-            sortName = fmt(t("viewSettingsMultiSummary", "{count} 个条件"), {count: String(criteria.length)});
-        }
-        const summaryValues = `${groupLabel} · ${sortName} · ${densityLabels[density]}`;
-
-        const panelVisible = this.viewSettingsOpen && !this.sortMenuOpen;
-        const toggle = el("button", `thb-vsetbtn${panelVisible ? " is-open" : ""}`);
-        toggle.type = "button";
-        toggle.dataset.action = "view-settings-toggle";
-        toggle.setAttribute("aria-expanded", panelVisible ? "true" : "false");
-        toggle.title = fmt(t("viewSettingsTitle", "视图设置：{summary}"), {summary: summaryValues});
-        const toggleIcon = el("span", "thb-vsetbtn__icon");
-        toggleIcon.innerHTML = TASK_VIEW_GROUP_ICON;
-        toggleIcon.setAttribute("aria-hidden", "true");
-        toggle.append(
-            toggleIcon,
-            el("span", "thb-vsetbtn__label", t("viewSettingsButton", "视图设置")),
-            el("span", "thb-vsetbtn__summary", summaryValues),
-            el("span", "thb-vsetbtn__chev", "▾"),
-        );
-        wrap.append(toggle);
-
-        if (panelVisible) {
-            const panel = el("div", "thb-vsetpanel");
-            panel.setAttribute("role", "group");
-            panel.setAttribute("aria-label", t("viewSettingsButton", "视图设置"));
-            panel.append(groupCtl, sortBtn, dirBtn, densityCtl);
-            if (group !== DEFAULT_TASK_GROUP_MODE || criteria.length > 0 || density !== DEFAULT_TASK_DENSITY) {
-                const reset = el("button", "thb-taskprefs__reset", t("taskSortReset", "重置"));
-                reset.type = "button";
-                reset.dataset.action = "task-prefs-reset";
-                reset.title = t("taskPrefsResetHint", "恢复默认：按项目分类 · 智能排序 · 标准密度");
-                panel.append(reset);
-            }
-            wrap.append(panel);
-        }
-        return wrap;
-    }
-
-    private buildTaskSortMenu(): HTMLElement {
-        const t = this.t;
-        const settings = this.deps.getSettings();
-        const criteria = normalizeTaskSorts(settings.taskSorts);
-        const panel = el("div", "thb-sortmenu");
-        panel.setAttribute("role", "menu");
-        panel.setAttribute("aria-label", t("taskSortMenuTitle", "排序条件"));
-        const head = el("div", "thb-sortmenu__head");
-        const heading = el("div", "thb-sortmenu__heading");
-        heading.append(
-            el("span", "thb-sortmenu__title", t("taskSortMenuTitle", "排序条件")),
-            el("span", "thb-sortmenu__sub", t("taskSortMenuHint", "所有任务视图共用同一排序 · 切换后立即生效")),
-        );
-        const close = el("button", "thb-sortmenu__close", "×");
-        close.type = "button";
-        close.dataset.action = "task-sort-toggle";
-        close.title = t("close", "关闭");
-        close.setAttribute("aria-label", t("close", "关闭"));
-        head.append(heading, close);
-        panel.append(head);
-
-        if (criteria.length > 0) {
-            const chain = el("div", "thb-sortmenu__chain");
-            chain.setAttribute("role", "group");
-            chain.setAttribute("aria-label", t("taskSortChainLabel", "已选排序顺序（依次比较）"));
-            chain.append(el("span", "thb-sortmenu__chain-label", t("taskSortChainLabel", "已选排序顺序（依次比较）")));
-            const chainList = el("div", "thb-sortmenu__chain-list");
-            criteria.forEach((criterion, index) => {
-                const def = TASK_SORT_LABELS[criterion.key];
-                const row = el("div", "thb-sortmenu__chain-item");
-                row.dataset.sortKey = criterion.key;
-                row.append(
-                    el("span", "thb-sortmenu__chain-order", String(index + 1)),
-                    el("span", "thb-sortmenu__chain-name", t(def[0], def[1])),
-                );
-                const dirBtn = el("button", `thb-sortmenu__chain-btn thb-sortmenu__chain-dir is-${criterion.dir}`);
-                dirBtn.type = "button";
-                dirBtn.dataset.action = "task-sort-criterion-dir";
-                dirBtn.dataset.sortKey = criterion.key;
-                dirBtn.textContent = criterion.dir === "asc"
-                    ? `↑ ${t("taskSortDirAsc", "升序")}`
-                    : `↓ ${t("taskSortDirDesc", "降序")}`;
-                dirBtn.title = fmt(t("taskSortDirTitle", "当前{dir}，点击切换"), {
-                    dir: criterion.dir === "asc" ? t("taskSortDirAsc", "升序") : t("taskSortDirDesc", "降序"),
-                });
-                dirBtn.setAttribute("aria-label", dirBtn.title);
-
-                const up = el("button", "thb-sortmenu__chain-btn thb-sortmenu__chain-move", "↑");
-                up.type = "button";
-                up.dataset.action = "task-sort-move";
-                up.dataset.sortKey = criterion.key;
-                up.dataset.delta = "-1";
-                up.disabled = index === 0;
-                up.title = t("taskSortMoveUp", "上移（优先比较）");
-                up.setAttribute("aria-label", up.title);
-
-                const down = el("button", "thb-sortmenu__chain-btn thb-sortmenu__chain-move", "↓");
-                down.type = "button";
-                down.dataset.action = "task-sort-move";
-                down.dataset.sortKey = criterion.key;
-                down.dataset.delta = "1";
-                down.disabled = index === criteria.length - 1;
-                down.title = t("taskSortMoveDown", "下移（后比较）");
-                down.setAttribute("aria-label", down.title);
-
-                const remove = el("button", "thb-sortmenu__chain-btn thb-sortmenu__chain-remove", "×");
-                remove.type = "button";
-                remove.dataset.action = "task-sort-remove";
-                remove.dataset.sortKey = criterion.key;
-                remove.title = t("taskSortRemove", "移除该排序条件");
-                remove.setAttribute("aria-label", remove.title);
-
-                row.append(dirBtn, up, down, remove);
-                chainList.append(row);
-            });
-            chain.append(chainList);
-            panel.append(chain);
-        }
-
-        const grid = el("div", "thb-sortmenu__grid");
-        const activeKeys = criteria.map((criterion) => criterion.key);
-        for (const key of TASK_SORT_KEYS) {
-            const [labelKey, fallback, hintKey, hintFallback] = TASK_SORT_LABELS[key];
-            const isSmart = key === "smart";
-            const position = isSmart ? -1 : activeKeys.indexOf(key as TaskSortCriterionKey);
-            const active = isSmart ? criteria.length === 0 : position >= 0;
-            const item = el("button", `thb-sortmenu__item${active ? " is-active" : ""}${isSmart ? " is-smart" : ""}`);
-            item.type = "button";
-            item.dataset.action = isSmart ? "task-sort-smart" : "task-sort-key";
-            item.dataset.sortKey = key;
-            item.setAttribute("role", isSmart ? "menuitemradio" : "menuitemcheckbox");
-            item.setAttribute("aria-checked", active ? "true" : "false");
-            if (!isSmart && active) {
-                item.title = fmt(t("taskSortSelectedOrder", "已选为第 {n} 个排序条件，点击取消"), {n: String(position + 1)});
-            }
-            const check = el("span", "thb-sortmenu__check", active ? (isSmart ? "✓" : String(position + 1)) : (isSmart ? "" : "＋"));
-            const copy = el("span", "thb-sortmenu__copy");
-            copy.append(
-                el("span", "thb-sortmenu__name", t(labelKey, fallback)),
-                el("span", "thb-sortmenu__hint", t(hintKey, hintFallback)),
-            );
-            item.append(check, copy);
-            grid.append(item);
-        }
-        panel.append(grid);
-        panel.append(el("div", "thb-sortmenu__foot", t(
-            "taskSortMenuFoot",
-            "可多选排序条件：按编号 1、2、3 依次比较，全部相同时按智能顺序排列；再次点击已选条件可取消。",
-        )));
-        return panel;
-    }
-
     private renderViewBar(): void {
-        if (!this.viewBarEl) {
+        if (!this.viewBarEl || !this.viewBarProps) {
             return;
         }
         if (this.tab !== "task") {
             this.viewBarEl.hidden = true;
-            this.viewBarEl.replaceChildren();
             return;
         }
-        const t = this.t;
-        const enabled = this.enabledTaskViews();
+        const settings = this.deps.getSettings();
         this.viewBarEl.hidden = false;
-        this.viewBarEl.replaceChildren();
-        const switcher = el("div", "thb-viewswitch");
-        switcher.setAttribute("role", "tablist");
-        switcher.setAttribute("aria-label", t("taskViewSwitcher", "任务视图"));
-        for (const mode of enabled) {
-            const [key, fallback] = TASK_VIEW_LABELS[mode];
-            const button = el("button", `thb-viewswitch__btn${this.taskView === mode ? " is-active" : ""}`);
-            button.type = "button";
-            button.dataset.action = "view-mode";
-            button.dataset.view = mode;
-            button.setAttribute("role", "tab");
-            button.setAttribute("aria-selected", this.taskView === mode ? "true" : "false");
-            button.title = t(key, fallback);
-            const icon = el("span", "thb-viewswitch__icon");
-            icon.innerHTML = TASK_VIEW_ICONS[mode];
-            icon.setAttribute("aria-hidden", "true");
-            button.append(icon, el("span", "thb-viewswitch__label", t(key, fallback)));
-            switcher.append(button);
-        }
-        const meta = el("div", "thb-viewbar__meta");
-        const hint = el("span", "thb-viewbar__hint");
-        hint.append(el("span", "thb-viewbar__dot"), document.createTextNode(t("taskViewSharedHint", "同一份任务数据 · 实时同步")));
-        const manage = el("button", `thb-viewmanage__trigger${this.viewManageOpen ? " is-open" : ""}`);
-        manage.type = "button";
-        manage.dataset.action = "view-manage-toggle";
-        manage.setAttribute("aria-expanded", this.viewManageOpen ? "true" : "false");
-        manage.title = t("taskViewManage", "管理视图");
-        const manageIcon = el("span", "thb-viewmanage__trigger-icon");
-        manageIcon.innerHTML = TASK_VIEW_MANAGE_ICON;
-        manageIcon.setAttribute("aria-hidden", "true");
-        manage.append(manageIcon, el("span", "thb-viewmanage__trigger-label", t("taskViewManage", "管理视图")));
-        meta.append(hint, manage);
-        this.viewBarEl.append(switcher, this.buildTaskPrefsBar(), meta);
-        if (this.viewManageOpen) {
-            this.viewBarEl.append(this.buildViewManage(enabled));
-        } else if (this.sortMenuOpen) {
-            this.viewBarEl.append(this.buildTaskSortMenu());
-        }
+        this.viewBarProps.view = buildViewBarView({
+            enabled: this.enabledTaskViews(),
+            taskView: this.taskView,
+            group: settings.taskGroupMode,
+            criteria: normalizeTaskSorts(settings.taskSorts),
+            density: normalizeTaskDensity(settings.taskDensity),
+            viewManageOpen: this.viewManageOpen,
+            sortMenuOpen: this.sortMenuOpen,
+            viewSettingsOpen: this.viewSettingsOpen,
+            t: this.t,
+        });
     }
 
     /** 将任务卡片/表格里的状态、优先级菜单浮到视口层，避免被滚动容器或相邻卡片裁切。 */
