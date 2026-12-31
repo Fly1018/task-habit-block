@@ -425,16 +425,10 @@ export function buildProjectEditorView(
 }
 
 export interface ProjectsViewModel {
-    heroEyebrow: string;
-    heroTitle: string;
-    heroSub: string;
     newLabel: string;
+    addHint: string;
     editor: ProjectEditorViewModel | null;
     cards: ProjectCardView[];
-    showEmpty: boolean;
-    emptyIcon: string;
-    emptyTitle: string;
-    emptySub: string;
 }
 
 export function buildProjectsView(input: {
@@ -447,16 +441,10 @@ export function buildProjectsView(input: {
 }): ProjectsViewModel {
     const {projectsCount, cards, editorProject, hasEditor, newId, t} = input;
     return {
-        heroEyebrow: t("projectsEyebrow", "PROJECTS · 项目化管理"),
-        heroTitle: t("projectsHeroTitle", "把目标拆成项目，一步步推进"),
-        heroSub: t("projectsHeroSub", "项目就是父任务，任务归入项目后自动成为子任务；用进度、里程碑与截止日期看清全局，同样支持番茄钟、子任务与提醒。"),
         newLabel: `＋ ${t("projectNew", "新建项目")}`,
+        addHint: t("projectAddHint", "把相关任务归进来，跟踪进度与里程碑"),
         editor: hasEditor ? buildProjectEditorView(editorProject, newId, projectsCount, t) : null,
         cards,
-        showEmpty: projectsCount === 0,
-        emptyIcon: "📁",
-        emptyTitle: t("projectsEmptyTitle", "还没有项目"),
-        emptySub: t("projectsEmptySub", "新建一个项目，把相关任务归进来，就能看到整体进度、逾期风险和里程碑。"),
     };
 }
 

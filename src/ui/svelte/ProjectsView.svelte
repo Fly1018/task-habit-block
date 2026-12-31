@@ -12,15 +12,6 @@ let {view, onOpenDetail}: Props = $props();
 </script>
 
 <div class="thb-projects">
-    <div class="thb-projects__hero">
-        <div class="thb-projects__hero-text">
-            <div class="thb-projects__eyebrow">{view.heroEyebrow}</div>
-            <h3 class="thb-projects__title">{view.heroTitle}</h3>
-            <p class="thb-projects__sub">{view.heroSub}</p>
-        </div>
-        <button class="thb-project-btn thb-project-btn--primary thb-projects__new" type="button" data-action="project-new">{view.newLabel}</button>
-    </div>
-
     {#if view.editor}
         <ProjectEditor view={view.editor} />
     {/if}
@@ -29,14 +20,10 @@ let {view, onOpenDetail}: Props = $props();
         {#each view.cards as card (card.project.id)}
             <ProjectCard view={card} {onOpenDetail} />
         {/each}
+        <button class="thb-projects__add" type="button" data-action="project-new">
+            <span class="thb-projects__add-plus" aria-hidden="true">＋</span>
+            <span class="thb-projects__add-title">{view.newLabel}</span>
+            <span class="thb-projects__add-hint">{view.addHint}</span>
+        </button>
     </div>
-
-    {#if view.showEmpty}
-        <div class="thb-projects__empty">
-            <div class="thb-projects__empty-icon">{view.emptyIcon}</div>
-            <h4 class="thb-projects__empty-title">{view.emptyTitle}</h4>
-            <p class="thb-projects__empty-sub">{view.emptySub}</p>
-            <button class="thb-project-btn thb-project-btn--primary" type="button" data-action="project-new">{view.newLabel}</button>
-        </div>
-    {/if}
 </div>
