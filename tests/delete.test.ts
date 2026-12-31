@@ -16,7 +16,8 @@ test("任务与习惯提供删除入口：列表按钮、确认弹窗与删除�
     assert.ok(dashboard.includes("deleteRow: (row: DashboardRow) => Promise<void>"));
     assert.ok(uiSource.includes('data-action="delete-row-open"'));
     assert.ok(dashboard.includes("openDeleteConfirm(row)"));
-    assert.ok(dashboard.includes('dataset.action = "delete-row-confirm"'));
+    assert.ok(dashboard.includes('confirmAction: "delete-row-confirm"'));
+    assert.ok(svelte.includes("data-action={confirmAction}"));
     assert.ok(dashboard.includes("thb-delete-confirm"));
     assert.ok(uiSource.includes("thb-quick-btn--danger"));
     assert.ok(index.includes("/api/block/deleteBlock"));

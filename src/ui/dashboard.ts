@@ -132,6 +132,8 @@ import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import ViewBar from "./svelte/ViewBar.svelte";
+import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
+import PostponeCustom from "./svelte/PostponeCustom.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
@@ -139,6 +141,7 @@ import {buildInboxViewModel} from "./svelte/inboxModels";
 import {buildViewBarView, TASK_VIEW_ICONS, type ViewBarView} from "./svelte/viewBarModels";
 import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
+import type {ConfirmDeleteView, PostponeCustomView} from "./svelte/modalModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     fmt,
@@ -350,6 +353,11 @@ export class DashboardView {
     private reconcileTimer: number | null = null;
     private reconcileAttempts = 0;
 
+    private deleteProps: {view: ConfirmDeleteView; rootClass: string; cancelAction: string; confirmAction: string} | null = null;
+    private deleteInstance: Record<string, any> | null = null;
+    private bulkDeleteProps: {view: ConfirmDeleteView; rootClass: string; cancelAction: string; confirmAction: string} | null = null;
+    private bulkDeleteInstance: Record<string, any> | null = null;
+    private postponeInstance: Record<string, any> | null = null;
     private headerInstance: Record<string, any> | null = null;
     private footerInstance: Record<string, any> | null = null;
     private footerAnchor: Comment | null = null;
@@ -2547,6 +2555,8 @@ export class DashboardView {
         }
         this.delayedTimers.length = 0;
         this.closeDeleteConfirm();
+        this.closeBulkDeleteConfirm();
+        this.closePostponeCustom();
         this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
     }
@@ -4319,49 +4329,50 @@ export class DashboardView {
     private closeDeleteConfirm(): void {
         this.deleteTargetId = null;
         this.deleteSubmitting = false;
-        this.container.querySelectorAll(".thb-delete-confirm").forEach((node) => node.remove());
+        if (this.deleteInstance) {
+            void unmount(this.deleteInstance);
+            this.deleteInstance = null;
+        }
+        this.deleteProps = null;
     }
 
-    private renderDeleteConfirm(): void {
-        this.container.querySelectorAll(".thb-delete-confirm").forEach((node) => node.remove());
-        const row = this.rows.find((item) => item.id === this.deleteTargetId);
-        if (!row) {
-            return;
-        }
+    private buildDeleteConfirmView(row: DashboardRow, submitting: boolean): ConfirmDeleteView {
         const t = this.t;
         const isHabit = row.data.kind === "habit";
-        const overlay = el("div", "thb-modal thb-delete-confirm");
-        const panel = el("div", "thb-modal__panel thb-delete-confirm__panel");
-        panel.setAttribute("role", "dialog");
-        panel.setAttribute("aria-modal", "true");
-        const head = el("div", "thb-modal__head");
-        const title = el("div", "thb-modal__title", isHabit
-            ? `🗑 ${t("deleteRowTitleHabit", "删除习惯？")}`
-            : `🗑 ${t("deleteRowTitleTask", "删除任务？")}`);
-        const close = el("button", "thb-card__edit", "×");
-        close.type = "button";
-        close.dataset.action = "delete-row-cancel";
-        close.title = t("close", "关闭");
-        close.setAttribute("aria-label", t("close", "关闭"));
-        head.append(title, close);
-        const body = el("div", "thb-delete-confirm__body");
         const rowTitle = String(row.data.title || t("unnamed", "未命名"));
         const message = row.storage === "standalone"
             ? fmt(t("deleteRowBodyStandalone", "将删除「{title}」。它仅保存在插件数据中，不会影响思源文档。"), {title: rowTitle})
             : fmt(t("deleteRowBodyBlock", "将删除「{title}」以及它在思源中的块，删除后无法恢复。"), {title: rowTitle});
-        body.append(el("div", "thb-delete-confirm__text", message));
-        const actions = el("div", "thb-modal__actions");
-        const cancel = el("button", "thb-btn", t("cancel", "取消"));
-        cancel.type = "button";
-        cancel.dataset.action = "delete-row-cancel";
-        const confirm = el("button", "thb-btn thb-btn--danger", `🗑 ${t("deleteRowConfirm", "确认删除")}`);
-        confirm.type = "button";
-        confirm.dataset.action = "delete-row-confirm";
-        actions.append(cancel, confirm);
-        panel.append(head, body, actions);
-        overlay.append(panel);
-        this.container.append(overlay);
-        window.setTimeout(() => cancel.focus(), 0);
+        return {
+            panelClass: "thb-delete-confirm__panel",
+            title: isHabit ? `🗑 ${t("deleteRowTitleHabit", "删除习惯？")}` : `🗑 ${t("deleteRowTitleTask", "删除任务？")}`,
+            message,
+            closeTitle: t("close", "关闭"),
+            cancelLabel: t("cancel", "取消"),
+            confirmLabel: `🗑 ${t("deleteRowConfirm", "确认删除")}`,
+            submitting,
+            submittingLabel: t("deleting", "删除中…"),
+        };
+    }
+
+    private renderDeleteConfirm(): void {
+        const row = this.rows.find((item) => item.id === this.deleteTargetId);
+        if (!row) {
+            return;
+        }
+        const view = this.buildDeleteConfirmView(row, this.deleteSubmitting);
+        if (this.deleteProps) {
+            this.deleteProps.view = view;
+            return;
+        }
+        const props = createReactiveProps({
+            view,
+            rootClass: "thb-delete-confirm",
+            cancelAction: "delete-row-cancel",
+            confirmAction: "delete-row-confirm",
+        });
+        this.deleteProps = props;
+        this.deleteInstance = mount(ConfirmDeleteModal, {target: this.container, props});
     }
 
     private openBulkDeleteConfirm(): void {
@@ -4377,16 +4388,36 @@ export class DashboardView {
     private closeBulkDeleteConfirm(): void {
         this.bulkDeleteTargets = null;
         this.bulkDeleteSubmitting = false;
-        this.container.querySelectorAll(".thb-bulk-delete-confirm").forEach((node) => node.remove());
+        if (this.bulkDeleteInstance) {
+            void unmount(this.bulkDeleteInstance);
+            this.bulkDeleteInstance = null;
+        }
+        this.bulkDeleteProps = null;
+    }
+
+    private buildBulkDeleteView(rows: DashboardRow[], submitting: boolean): ConfirmDeleteView {
+        const t = this.t;
+        const docCount = rows.filter((row) => row.storage !== "standalone").length;
+        const message = docCount > 0
+            ? fmt(t("bulkDeleteBody", "将删除所选的 {n} 项任务，其中 {doc} 项会同时删除思源文档中的块，删除后无法恢复。"), {n: rows.length, doc: docCount})
+            : fmt(t("bulkDeleteBodyStandalone", "将删除所选的 {n} 项任务。它们仅保存在插件数据中，不会影响思源文档。"), {n: rows.length});
+        return {
+            panelClass: "thb-delete-confirm__panel",
+            title: fmt(t("bulkDeleteTitle", "删除所选的 {n} 项任务？"), {n: rows.length}),
+            message,
+            closeTitle: t("close", "关闭"),
+            cancelLabel: t("cancel", "取消"),
+            confirmLabel: t("bulkDeleteConfirm", "确认删除所选"),
+            submitting,
+            submittingLabel: t("deleting", "删除中…"),
+        };
     }
 
     private renderBulkDeleteConfirm(): void {
-        this.container.querySelectorAll(".thb-bulk-delete-confirm").forEach((node) => node.remove());
         const ids = this.bulkDeleteTargets;
         if (!ids || ids.length === 0) {
             return;
         }
-        const t = this.t;
         const rows = ids
             .map((id) => this.rows.find((row) => row.id === id))
             .filter((row): row is DashboardRow => Boolean(row));
@@ -4394,36 +4425,19 @@ export class DashboardView {
             this.bulkDeleteTargets = null;
             return;
         }
-        const docCount = rows.filter((row) => row.storage !== "standalone").length;
-        const overlay = el("div", "thb-modal thb-bulk-delete-confirm");
-        const panel = el("div", "thb-modal__panel thb-delete-confirm__panel");
-        panel.setAttribute("role", "dialog");
-        panel.setAttribute("aria-modal", "true");
-        const head = el("div", "thb-modal__head");
-        const title = el("div", "thb-modal__title", fmt(t("bulkDeleteTitle", "删除所选的 {n} 项任务？"), {n: rows.length}));
-        const close = el("button", "thb-card__edit", "×");
-        close.type = "button";
-        close.dataset.action = "bulk-delete-cancel";
-        close.title = t("close", "关闭");
-        close.setAttribute("aria-label", t("close", "关闭"));
-        head.append(title, close);
-        const body = el("div", "thb-delete-confirm__body");
-        const message = docCount > 0
-            ? fmt(t("bulkDeleteBody", "将删除所选的 {n} 项任务，其中 {doc} 项会同时删除思源文档中的块，删除后无法恢复。"), {n: rows.length, doc: docCount})
-            : fmt(t("bulkDeleteBodyStandalone", "将删除所选的 {n} 项任务。它们仅保存在插件数据中，不会影响思源文档。"), {n: rows.length});
-        body.append(el("div", "thb-delete-confirm__text", message));
-        const actions = el("div", "thb-modal__actions");
-        const cancel = el("button", "thb-btn", t("cancel", "取消"));
-        cancel.type = "button";
-        cancel.dataset.action = "bulk-delete-cancel";
-        const confirm = el("button", "thb-btn thb-btn--danger", t("bulkDeleteConfirm", "确认删除所选"));
-        confirm.type = "button";
-        confirm.dataset.action = "bulk-delete-confirm";
-        actions.append(cancel, confirm);
-        panel.append(head, body, actions);
-        overlay.append(panel);
-        this.container.append(overlay);
-        window.setTimeout(() => cancel.focus(), 0);
+        const view = this.buildBulkDeleteView(rows, this.bulkDeleteSubmitting);
+        if (this.bulkDeleteProps) {
+            this.bulkDeleteProps.view = view;
+            return;
+        }
+        const props = createReactiveProps({
+            view,
+            rootClass: "thb-bulk-delete-confirm",
+            cancelAction: "bulk-delete-cancel",
+            confirmAction: "bulk-delete-confirm",
+        });
+        this.bulkDeleteProps = props;
+        this.bulkDeleteInstance = mount(ConfirmDeleteModal, {target: this.container, props});
     }
 
     private async confirmBulkDelete(): Promise<void> {
@@ -4432,10 +4446,11 @@ export class DashboardView {
         }
         const ids = [...this.bulkDeleteTargets];
         this.bulkDeleteSubmitting = true;
-        const confirmBtn = this.container.querySelector<HTMLButtonElement>('.thb-bulk-delete-confirm [data-action="bulk-delete-confirm"]');
-        if (confirmBtn) {
-            confirmBtn.disabled = true;
-            confirmBtn.textContent = this.t("deleting", "删除中…");
+        const submittingRows = ids
+            .map((id) => this.rows.find((row) => row.id === id))
+            .filter((row): row is DashboardRow => Boolean(row));
+        if (this.bulkDeleteProps && submittingRows.length > 0) {
+            this.bulkDeleteProps.view = this.buildBulkDeleteView(submittingRows, true);
         }
         let deleted = 0;
         const failed: string[] = [];
@@ -4474,112 +4489,85 @@ export class DashboardView {
 
     private closePostponeCustom(): void {
         this.postponeCustomTarget = null;
-        this.container.querySelectorAll(".thb-postpone-modal").forEach((node) => node.remove());
+        if (this.postponeInstance) {
+            void unmount(this.postponeInstance);
+            this.postponeInstance = null;
+        }
     }
 
-    private renderPostponeCustom(): void {
-        this.container.querySelectorAll(".thb-postpone-modal").forEach((node) => node.remove());
-        const state = this.postponeCustomTarget;
-        if (!state) {
-            return;
-        }
+    private buildPostponeCustomView(state: {rowId?: string; bulk?: boolean}): PostponeCustomView | null {
         const t = this.t;
         const today = todayISO();
         const row = state.rowId ? this.rows.find((item) => item.id === state.rowId) : undefined;
         if (state.rowId && !row) {
-            this.postponeCustomTarget = null;
-            return;
+            return null;
         }
         const base = row?.data.due && row.data.due > today ? row.data.due : today;
         const defaultDate = addDays(base, 1);
         const pendingCount = state.bulk
             ? this.selectedTaskRows().filter((item) => isTaskPending(item.data, today)).length
             : 0;
-
-        const overlay = el("div", "thb-modal thb-postpone-modal");
-        const panel = el("div", "thb-modal__panel thb-postpone-modal__panel");
-        panel.setAttribute("role", "dialog");
-        panel.setAttribute("aria-modal", "true");
-        const head = el("div", "thb-modal__head");
-        const title = el("div", "thb-modal__title", `⏰ ${t("postponeCustomTitle", "推迟到哪天？")}`);
-        const close = el("button", "thb-card__edit", "×");
-        close.type = "button";
-        close.title = t("close", "关闭");
-        close.setAttribute("aria-label", t("close", "关闭"));
-        head.append(title, close);
-
-        const body = el("div", "thb-postpone-modal__body");
-        const hintText = state.bulk
+        const hint = state.bulk
             ? fmt(t("postponeCustomBulkHint", "将把所选的 {n} 项待办任务改到下面这个日期"), {n: pendingCount})
             : fmt(t("postponeCustomRowHint", "「{title}」的新截止日期"), {title: String(row?.data.title || t("unnamed", "未命名"))});
-        body.append(el("div", "thb-postpone-modal__hint", hintText));
-        const field = el("label", "thb-form-row");
-        field.append(el("span", "thb-form-row__label", t("postponeCustomDateLabel", "新的截止日期")));
-        const input = document.createElement("input");
-        input.type = "date";
-        input.className = "b3-text-field thb-input thb-postpone-modal__date";
-        input.value = defaultDate;
-        input.dataset.postponeDate = "1";
-        field.append(input);
-        body.append(field);
-
-        const actions = el("div", "thb-modal__actions");
-        const cancel = el("button", "thb-btn thb-btn--cancel", t("cancel", "取消"));
-        cancel.type = "button";
-        const confirm = el("button", "thb-btn thb-btn--primary", `✓ ${t("postponeConfirm", "确认推迟")}`);
-        confirm.type = "button";
-        actions.append(cancel, confirm);
-
-        const closeModal = (): void => this.closePostponeCustom();
-        close.addEventListener("click", closeModal);
-        cancel.addEventListener("click", closeModal);
-        overlay.addEventListener("click", (event) => {
-            if (event.target === overlay) {
-                closeModal();
-            }
-        });
-        const applyDate = async (): Promise<void> => {
-            const nextDate = input.value;
-            if (!isValidISO(nextDate)) {
-                showMessage(t("postponeDateRequired", "请选择推迟日期"), 2500, "error");
-                input.focus();
-                return;
-            }
-            const current = this.postponeCustomTarget;
-            if (!current) {
-                return;
-            }
-            confirm.disabled = true;
-            if (current.bulk) {
-                this.closePostponeCustom();
-                await this.bulkPostpone(nextDate as ISODate);
-                return;
-            }
-            const targetRow = this.rows.find((item) => item.id === current.rowId);
-            this.closePostponeCustom();
-            if (!targetRow) {
-                return;
-            }
-            await this.mutate(targetRow, (data) => postponeTask(data, nextDate as ISODate, todayISO()));
-            showMessage(fmt(t("postponeDone", "已推迟到 {date}"), {date: nextDate}), 2200, "info");
+        return {
+            title: `⏰ ${t("postponeCustomTitle", "推迟到哪天？")}`,
+            hint,
+            dateLabel: t("postponeCustomDateLabel", "新的截止日期"),
+            dateValue: defaultDate,
+            closeTitle: t("close", "关闭"),
+            cancelLabel: t("cancel", "取消"),
+            confirmLabel: `✓ ${t("postponeConfirm", "确认推迟")}`,
         };
-        confirm.addEventListener("click", () => {
-            void applyDate();
-        });
-        input.addEventListener("keydown", (event) => {
-            if (event.key === "Enter") {
-                event.preventDefault();
-                void applyDate();
-            } else if (event.key === "Escape") {
-                event.preventDefault();
-                closeModal();
-            }
-        });
+    }
 
-        panel.append(head, body, actions);
-        overlay.append(panel);
-        this.container.append(overlay);
-        window.setTimeout(() => input.focus(), 0);
+    private renderPostponeCustom(): void {
+        if (this.postponeInstance) {
+            void unmount(this.postponeInstance);
+            this.postponeInstance = null;
+        }
+        const state = this.postponeCustomTarget;
+        if (!state) {
+            return;
+        }
+        const view = this.buildPostponeCustomView(state);
+        if (!view) {
+            this.postponeCustomTarget = null;
+            return;
+        }
+        this.postponeInstance = mount(PostponeCustom, {
+            target: this.container,
+            props: {
+                view,
+                onClose: () => this.closePostponeCustom(),
+                onConfirm: (date: string) => this.applyPostponeDate(date),
+            },
+        });
+    }
+
+    private async applyPostponeDate(nextDate: string): Promise<boolean> {
+        const t = this.t;
+        if (!isValidISO(nextDate)) {
+            showMessage(t("postponeDateRequired", "请选择推迟日期"), 2500, "error");
+            return false;
+        }
+        const current = this.postponeCustomTarget;
+        if (!current) {
+            return false;
+        }
+        if (current.bulk) {
+            this.closePostponeCustom();
+            await this.bulkPostpone(nextDate as ISODate);
+            return true;
+        }
+        const targetRow = this.rows.find((item) => item.id === current.rowId);
+        this.closePostponeCustom();
+        if (!targetRow) {
+            return true;
+        }
+        await this.mutate(targetRow, (data) => postponeTask(data, nextDate as ISODate, todayISO()));
+        showMessage(fmt(t("postponeDone", "已推迟到 {date}"), {date: nextDate}), 2200, "info");
+        return true;
     }
 
     private async confirmDeleteRow(): Promise<void> {
@@ -4593,10 +4581,8 @@ export class DashboardView {
             return;
         }
         this.deleteSubmitting = true;
-        const confirmBtn = this.container.querySelector<HTMLButtonElement>('.thb-delete-confirm [data-action="delete-row-confirm"]');
-        if (confirmBtn) {
-            confirmBtn.disabled = true;
-            confirmBtn.textContent = this.t("deleting", "删除中…");
+        if (this.deleteProps) {
+            this.deleteProps.view = this.buildDeleteConfirmView(row, true);
         }
         try {
             await this.deps.deleteRow(row);
@@ -4610,9 +4596,8 @@ export class DashboardView {
             await this.refresh(false);
         } catch (error) {
             this.deleteSubmitting = false;
-            if (confirmBtn?.isConnected) {
-                confirmBtn.disabled = false;
-                confirmBtn.textContent = `🗑 ${this.t("deleteRowConfirm", "确认删除")}`;
+            if (this.deleteProps && this.deleteTargetId === id) {
+                this.deleteProps.view = this.buildDeleteConfirmView(row, false);
             }
             showMessage(this.errorText(error, this.t("deleteFailed", "删除失败")), 4000, "error");
         }
