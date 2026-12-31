@@ -95,7 +95,6 @@ import {
 } from "../core/weekPlan";
 import {
     buildInsights,
-    buildToday,
     defaultAIState,
     defaultIcsUiState,
     defaultOpenApiUiState,
@@ -132,6 +131,8 @@ import AiView from "./svelte/AiView.svelte";
 import FocusModal from "./svelte/FocusModal.svelte";
 import SettingsModal from "./svelte/SettingsModal.svelte";
 import QuickAdd from "./svelte/QuickAdd.svelte";
+import TodayView from "./svelte/TodayView.svelte";
+import {buildTodayViewModel} from "./svelte/todayModels";
 import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
@@ -2593,7 +2594,21 @@ export class DashboardView {
         } else if (this.tab === "inbox") {
             this.appendInbox(this.listEl, inbox);
         } else if (this.tab === "today") {
-            this.listEl.append(buildToday(this.extHost()));
+            const todayInstance = mount(TodayView, {
+                target: this.listEl,
+                props: {
+                    view: buildTodayViewModel({
+                        t: this.t,
+                        today: todayISO(),
+                        rows: this.rows,
+                        settings,
+                        pomodoroState: this.deps.getPomodoroState(),
+                        todayPickerOpen: this.todayPickerOpen,
+                        busy: this.busy,
+                    }),
+                },
+            });
+            this.rowInstances.push(todayInstance);
         } else if (this.tab === "project") {
             this.appendProjects(this.listEl, settings.projects);
         } else if (this.tab === "insights") {
