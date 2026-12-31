@@ -79,6 +79,12 @@ const vm = $derived(buildHabitRowView(row, today, busy, t));
                 data-id={row.id}
             >{vm.tools.pauseLabel}</button>
             <button
+                class="thb-quick-btn"
+                type="button"
+                data-action="backfill-open"
+                data-id={row.id}
+            >🩹 {t("backfill", "补卡")}</button>
+            <button
                 class="thb-quick-btn thb-quick-btn--danger"
                 type="button"
                 data-action="delete-row-open"

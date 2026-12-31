@@ -51,6 +51,9 @@ export const quantityText = (quantity: ThQuantity, value?: number): string => {
 export const percentText = (rate: number): string => `${Math.round(Math.max(0, Math.min(1, rate)) * 100)}%`;
 
 export const repeatText = (rule: ThRepeat, t: TFunc): string => {
+    if (rule.freq === "workday") {
+        return t("repeatWorkday", "每个工作日");
+    }
     if (rule.freq === "weeklyCount") {
         return fmt(t("repeatWeeklyCount", "每周 {n} 次"), {n: repeatCount(rule)});
     }
@@ -58,22 +61,28 @@ export const repeatText = (rule: ThRepeat, t: TFunc): string => {
         return fmt(t("repeatMonthlyCount", "每月 {n} 次"), {n: repeatCount(rule)});
     }
     const interval = repeatInterval(rule);
+    const suffix = rule.skipHolidays ? ` · ${t("repeatSkipHolidaysSuffix", "跳过节假日")}` : "";
     if (rule.freq === "daily") {
-        return interval === 1
+        return (interval === 1
             ? t("repeatDaily", "每天")
-            : fmt(t("repeatEveryDays", "每 {n} 天"), {n: interval});
+            : fmt(t("repeatEveryDays", "每 {n} 天"), {n: interval})) + suffix;
     }
     if (rule.freq === "weekly") {
         const weekdays = rule.weekdays && rule.weekdays.length > 0 ? rule.weekdays : [];
         const names = weekdays.map((value) => weekdayName(value, t)).join(t("weekdayJoin", "、"));
-        return interval === 1
+        return (interval === 1
             ? fmt(t("repeatWeeklyOn", "每周 {s}"), {s: names})
-            : fmt(t("repeatWeeklyOnEvery", "每 {n} 周 · {s}"), {n: interval, s: names});
+            : fmt(t("repeatWeeklyOnEvery", "每 {n} 周 · {s}"), {n: interval, s: names})) + suffix;
     }
     const day = rule.day ?? 1;
-    return interval === 1
+    if (day === 31) {
+        return (interval === 1
+            ? t("repeatMonthlyLast", "每月最后一天")
+            : fmt(t("repeatMonthlyLastEvery", "每 {n} 个月 · 最后一天"), {n: interval})) + suffix;
+    }
+    return (interval === 1
         ? fmt(t("repeatMonthlyDay", "每月 {d} 日"), {d: day})
-        : fmt(t("repeatMonthlyEvery", "每 {n} 个月 · {d} 日"), {n: interval, d: day});
+        : fmt(t("repeatMonthlyEvery", "每 {n} 个月 · {d} 日"), {n: interval, d: day})) + suffix;
 };
 
 export const statusText = (status: ThTaskStatus, t: TFunc): string => {
@@ -150,6 +159,10 @@ export const logText = (entry: ThLogEntry, t: TFunc): string => {
             return to
                 ? fmt(t("logFocus", "番茄钟专注 {n} 分钟"), {n: to})
                 : t("logFocusShort", "完成一个番茄钟");
+        case "backfill":
+            return to
+                ? fmt(t("logBackfillValue", "补卡 {date}：{value}"), {date: shortDate(from) || "—", value: to})
+                : fmt(t("logBackfill", "补卡 {date}"), {date: shortDate(from) || "—"});
         case "create":
             return t("logCreate", "创建");
         default:

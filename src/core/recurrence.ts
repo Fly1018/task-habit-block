@@ -9,6 +9,7 @@ import {
     yearOf,
     type ISODate,
 } from "./date";
+import {isCNHoliday, isCNWorkday} from "./holidays";
 import {isCountBasedRule, type ThRepeat} from "./model";
 
 const MAX_SCAN_DAYS = 366 * 10;
@@ -41,6 +42,12 @@ export const isScheduledOn = (rule: ThRepeat, date: ISODate, anchor: ISODate): b
     if (date < anchor) {
         return false;
     }
+    if (rule.freq === "workday") {
+        return isCNWorkday(date);
+    }
+    if (rule.skipHolidays && isCNHoliday(date)) {
+        return false;
+    }
     const interval = repeatInterval(rule);
     if (rule.freq === "daily") {
         return diffDays(date, anchor) % interval === 0;
@@ -53,7 +60,9 @@ export const isScheduledOn = (rule: ThRepeat, date: ISODate, anchor: ISODate): b
         const weeks = Math.floor(diffDays(startOfWeek(date), startOfWeek(anchor)) / 7);
         return weeks >= 0 && weeks % interval === 0;
     }
-    const targetDay = rule.day && rule.day >= 1 ? Math.min(rule.day, 31) : dayOf(anchor);
+    const targetDay = rule.freq === "monthly"
+        ? (rule.day && rule.day >= 1 ? Math.min(rule.day, 31) : dayOf(anchor))
+        : dayOf(anchor);
     const months = (yearOf(date) - yearOf(anchor)) * 12 + (monthOf(date) - monthOf(anchor));
     if (months < 0 || months % interval !== 0) {
         return false;

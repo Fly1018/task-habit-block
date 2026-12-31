@@ -69,9 +69,10 @@ const expectCode = async (promise: Promise<unknown>, code: string): Promise<void
     });
 };
 
-test("openapi action catalog includes all 18 actions and effects", () => {
-    assert.equal(OPEN_ACTION_NAMES.length, 18);
-    assert.equal(OPEN_ACTIONS.length, 18);
+test("openapi action catalog includes all 19 actions and effects", () => {
+    assert.equal(OPEN_ACTION_NAMES.length, 19);
+    assert.equal(OPEN_ACTIONS.length, 19);
+    assert.deepEqual(OPEN_ACTION_EFFECTS.backfill, {localRead: true, localWrite: true});
     assert.deepEqual(OPEN_ACTION_EFFECTS.list, {localRead: true});
     assert.deepEqual(OPEN_ACTION_EFFECTS.operate, undefined);
     assert.deepEqual(OPEN_ACTION_EFFECTS.complete, {localRead: true, localWrite: true});
@@ -648,4 +649,60 @@ test("writeToDocument defaults to true and writes through the document path", as
     assert.equal(created.writtenToDocument, true);
     assert.equal(created.docId, "doc-inbox");
     assert.equal((created.item as Record<string, unknown>).storage, "doc");
+});
+
+test("repeat supports workday, skipHolidays and monthly last day through OpenAPI", async () => {
+    const store = new MemoryStore();
+    const task = await run(store, {
+        action: "create",
+        kind: "task",
+        title: "每个工作日站会",
+        repeat: {freq: "workday", interval: 3, skipHolidays: true},
+    });
+    assert.deepEqual((task.item as Record<string, unknown>).repeat, {freq: "workday", interval: 1});
+
+    const habit = await run(store, {
+        action: "create",
+        kind: "habit",
+        title: "工作日喝咖啡",
+        repeat: {freq: "daily", interval: 1, skipHolidays: true},
+    });
+    assert.deepEqual((habit.item as Record<string, unknown>).repeat, {freq: "daily", interval: 1, skipHolidays: true});
+
+    const monthly = await run(store, {
+        action: "create",
+        kind: "habit",
+        title: "月底对账",
+        repeat: {freq: "monthly", interval: 1, day: 31},
+    });
+    assert.deepEqual((monthly.item as Record<string, unknown>).repeat, {freq: "monthly", interval: 1, day: 31});
+
+    await expectCode(run(store, {
+        action: "create",
+        kind: "task",
+        title: "非法规则",
+        repeat: {freq: "yearly"},
+    }), "VALIDATION");
+});
+
+test("backfill action checks habit dates and writes history", async () => {
+    const store = new MemoryStore();
+    const task = await run(store, {action: "create", kind: "task", title: "普通任务"});
+    await expectCode(run(store, {action: "backfill", id: task.blockId, date: "2026-12-25"}), "UNSUPPORTED");
+
+    const habit = await run(store, {action: "create", kind: "habit", title: "背单词"});
+    const habitRow = store.rows.find((row) => row.id === habit.blockId);
+    assert.ok(habitRow);
+    habitRow.data.created = "2026-12-20";
+    await expectCode(run(store, {action: "backfill", id: habit.blockId, date: TODAY}), "VALIDATION");
+    await expectCode(run(store, {action: "backfill", id: habit.blockId, date: "2026-12-19"}), "VALIDATION");
+    await expectCode(run(store, {action: "backfill", id: habit.blockId, date: "bad-date"}), "VALIDATION");
+
+    const done = await run(store, {action: "backfill", id: habit.blockId, date: "2026-12-25"});
+    assert.equal(done.ok, true);
+    assert.equal(done.today, TODAY);
+    const item = done.item as Record<string, unknown>;
+    assert.equal(item.historyCount, 1);
+    assert.deepEqual(store.rows.find((row) => row.id === habit.blockId)?.data.history, ["2026-12-25"]);
+    await expectCode(run(store, {action: "backfill", id: habit.blockId, date: "2026-12-25"}), "VALIDATION");
 });

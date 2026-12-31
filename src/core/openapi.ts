@@ -2,7 +2,9 @@ import {
     appendLog,
     applyPatch,
     autoCompleteParent,
+    backfillHabit,
     bumpHabitValue,
+    isBackfillableHabitDate,
     isChecked,
     isHabitPaused,
     isSkippedOn,
@@ -73,6 +75,7 @@ export type OpenAction =
     | "resume"
     | "set_value"
     | "bump_value"
+    | "backfill"
     | "delete";
 
 export interface OpenActionMeta {
@@ -98,6 +101,7 @@ export const OPEN_ACTIONS: OpenActionMeta[] = [
     {name: "resume", group: "write"},
     {name: "set_value", group: "write"},
     {name: "bump_value", group: "write"},
+    {name: "backfill", group: "write"},
     {name: "delete", group: "danger"},
 ];
 
@@ -113,27 +117,28 @@ export const OPEN_ACTION_EFFECTS: Record<string, {localRead?: boolean; localWrit
 
 export const OPEN_TOOL_DESCRIPTION =
     "操作思源「任务习惯块」插件里的任务与习惯（比思源内置任务列表更高级：截止日、优先级、标签、子任务、项目归属、重复规则、习惯打卡、数量目标、延期、跳过、暂停、连续天数）。" +
-    "先按需用 overview / list / get 读取，再用 create / update / complete / uncomplete / checkin / uncheckin / set_status / postpone / skip / unskip / pause / resume / set_value / bump_value 写入，" +
+    "先按需用 overview / list / get 读取，再用 create / update / complete / uncomplete / checkin / uncheckin / backfill / set_status / postpone / skip / unskip / pause / resume / set_value / bump_value 写入，" +
     "delete 仅在用户明确要求删除时使用且必须传 confirm:true。" +
     "日期一律使用 YYYY-MM-DD，未传 date 时默认今天；默认把任务与习惯块写入思源自定义块，与总览面板完全同步；create 传 writeToDocument:false 时只保存在插件私有任务数据（tasks.json），不创建任何文档块。";
 
 const repeatSchema = {
     type: ["object", "null"],
-    description: "重复规则；null 表示不重复（任务）。freq=daily/weekly/monthly 为固定日程，weeklyCount/monthlyCount 为每周期任意完成 N 次（仅习惯）。",
+    description: "重复规则；null 表示不重复（任务）。freq=daily/weekly/monthly/workday 为固定日程，weeklyCount/monthlyCount 为每周期任意完成 N 次（仅习惯）。workday=中国内地法定工作日（含调休上班日，内置 2024–2027 年安排）；skipHolidays 让固定日程跳过法定节假日。monthly 的 day=31 表示每月最后一天。",
     properties: {
         freq: {
             type: "string",
-            enum: ["daily", "weekly", "monthly", "weeklyCount", "monthlyCount"],
-            description: "daily 每天 / weekly 每周几 / monthly 每月几号 / weeklyCount 每周 N 次 / monthlyCount 每月 N 次",
+            enum: ["daily", "weekly", "monthly", "weeklyCount", "monthlyCount", "workday"],
+            description: "workday 每个工作日 / daily 每天 / weekly 每周几 / monthly 每月几号 / weeklyCount 每周 N 次 / monthlyCount 每月 N 次",
         },
-        interval: {type: "integer", minimum: 1, description: "间隔，默认 1"},
+        interval: {type: "integer", minimum: 1, description: "间隔，默认 1；workday 固定为 1"},
         weekdays: {
             type: "array",
             items: {type: "integer", minimum: 1, maximum: 7},
             description: "freq=weekly 时生效：1=周一 … 7=周日",
         },
-        day: {type: "integer", minimum: 1, maximum: 31, description: "freq=monthly 时生效：每月几号"},
+        day: {type: "integer", minimum: 1, maximum: 31, description: "freq=monthly 时生效：每月几号；31 表示每月最后一天"},
         count: {type: "integer", minimum: 1, description: "freq=weeklyCount/monthlyCount 时生效：每周期完成次数"},
+        skipHolidays: {type: "boolean", description: "是否跳过中国内地法定节假日（daily / weekly / monthly 生效；内置 2024–2027 年安排）"},
     },
     required: ["freq"],
 };
@@ -200,6 +205,7 @@ export const OPEN_TOOL_INPUT_SCHEMA = {
         tag: {type: "string", description: "list 时按标签精确筛选（不含 #）。"},
         limit: {type: "integer", minimum: 1, maximum: 500, description: "list 返回上限，默认 100，最大 500。"},
         when: {type: "string", description: "postpone 用：day / week / month 或具体日期 YYYY-MM-DD，默认 day。"},
+        date: {type: "string", description: "backfill 用：补卡日期 YYYY-MM-DD；必须是该习惯过去、有安排且未打卡、不在暂停期的日期。"},
         value: {type: "number", description: "set_value 用：数量习惯今日实际值。"},
         direction: {type: "integer", enum: [1, -1], description: "bump_value 用：1 增加一次步长，-1 减少一次步长，默认 1。"},
         confirm: {type: "boolean", description: "delete 必须显式传 true 才会删除。"},
@@ -411,9 +417,9 @@ const parseRepeat = (value: unknown, kind: ThKind, anchor: ISODate): ThRepeat | 
     }
     const raw = asObject(value);
     const freq = raw.freq;
-    const allowed: ThFreq[] = ["daily", "weekly", "monthly", "weeklyCount", "monthlyCount"];
+    const allowed: ThFreq[] = ["daily", "weekly", "monthly", "weeklyCount", "monthlyCount", "workday"];
     if (typeof freq !== "string" || !allowed.includes(freq as ThFreq)) {
-        throw new OpenApiError("VALIDATION", "repeat.freq 必须是 daily / weekly / monthly / weeklyCount / monthlyCount。");
+        throw new OpenApiError("VALIDATION", "repeat.freq 必须是 daily / weekly / monthly / workday / weeklyCount / monthlyCount。");
     }
     const thFreq = freq as ThFreq;
     if (kind === "task" && (thFreq === "weeklyCount" || thFreq === "monthlyCount")) {
@@ -423,7 +429,10 @@ const parseRepeat = (value: unknown, kind: ThKind, anchor: ISODate): ThRepeat | 
     if (!Number.isInteger(intervalRaw) || intervalRaw < 1) {
         throw new OpenApiError("VALIDATION", "repeat.interval 必须是大于等于 1 的整数。");
     }
-    const rule: ThRepeat = {freq: thFreq, interval: Math.min(999, intervalRaw)};
+    const rule: ThRepeat = {freq: thFreq, interval: thFreq === "workday" ? 1 : Math.min(999, intervalRaw)};
+    if (raw.skipHolidays === true) {
+        rule.skipHolidays = true;
+    }
     if (thFreq === "weekly") {
         if (raw.weekdays !== undefined) {
             if (!Array.isArray(raw.weekdays) || raw.weekdays.length === 0) {
@@ -1050,6 +1059,22 @@ export const executeOpenAction = async (
             throw new OpenApiError("PAUSED", "该习惯当前处于暂停状态，请先 resume 后再打卡。");
         }
         const next = toggleCheck(row.data, today);
+        const result = await persist(store, row, next, today);
+        return {ok: true, action, today, ...result};
+    }
+
+    if (action === "backfill") {
+        if (row.data.kind !== "habit") {
+            throw new OpenApiError("UNSUPPORTED", "backfill 只适用于习惯。");
+        }
+        const rawDate = typeof input.date === "string" ? input.date.trim() : "";
+        if (!isValidISO(rawDate)) {
+            throw new OpenApiError("VALIDATION", "backfill 需要 date，且必须是 YYYY-MM-DD。");
+        }
+        if (!isBackfillableHabitDate(row.data, rawDate, today)) {
+            throw new OpenApiError("VALIDATION", "只能补过去、有日程安排、未打卡且不在暂停期的日期。");
+        }
+        const next = backfillHabit(row.data, rawDate, today);
         const result = await persist(store, row, next, today);
         return {ok: true, action, today, ...result};
     }

@@ -36,7 +36,7 @@ export type InlinePayload =
     | {kind: "tags"; value: string}
     | {kind: "pomodoro"; plan: string; focus: string}
     | {kind: "quantity"; target: string; unit: string; step: string}
-    | {kind: "repeat"; freq: string; interval: string; day: string; count: string; weekdays: number[]};
+    | {kind: "repeat"; freq: string; interval: string; day: string; count: string; weekdays: number[]; skipHolidays: boolean};
 
 export interface SubtaskInlinePayload {
     due: string;
@@ -75,6 +75,7 @@ export interface EditorForm {
     repeatDay: string;
     repeatCount: string;
     weekdays: number[];
+    repeatSkipHolidays: boolean;
 }
 
 export interface SubtaskFormRow {
@@ -128,6 +129,7 @@ export const initEditorForm = (draft: ThData, today: ISODate): EditorForm => {
         repeatDay: String(repeat?.freq === "monthly" ? (repeat.day ?? dayOf(today)) : dayOf(today)),
         repeatCount: String(isCountBasedRule(repeat) ? (repeat?.count ?? 3) : 3),
         weekdays: Array.from(new Set(weekdays)).sort((a, b) => a - b),
+        repeatSkipHolidays: repeat?.skipHolidays === true,
     };
 };
 
@@ -194,18 +196,20 @@ export const collectEditorForm = (
     const anchor = base.created || today;
     const freq = form.repeatFreq;
     let repeat: ThRepeat | null = null;
-    if (freq === "daily" || freq === "weekly" || freq === "monthly" || freq === "weeklyCount" || freq === "monthlyCount") {
+    if (freq === "workday") {
+        repeat = normalizeRepeat({freq: "workday"}, anchor);
+    } else if (freq === "daily" || freq === "weekly" || freq === "monthly" || freq === "weeklyCount" || freq === "monthlyCount") {
         const interval = parsePositiveNumber(form.repeatInterval, 1, 999, 1);
         if (freq === "weekly") {
-            repeat = normalizeRepeat({freq, interval, weekdays: form.weekdays}, anchor);
+            repeat = normalizeRepeat({freq, interval, weekdays: form.weekdays, skipHolidays: form.repeatSkipHolidays}, anchor);
         } else if (freq === "monthly") {
             const rawDay = Number(form.repeatDay);
-            repeat = normalizeRepeat({freq, interval, day: Number.isFinite(rawDay) ? rawDay : dayOf(today)}, anchor);
+            repeat = normalizeRepeat({freq, interval, day: Number.isFinite(rawDay) ? rawDay : dayOf(today), skipHolidays: form.repeatSkipHolidays}, anchor);
         } else if (freq === "weeklyCount" || freq === "monthlyCount") {
             const rawCount = Number(form.repeatCount);
             repeat = normalizeRepeat({freq, count: Number.isFinite(rawCount) ? rawCount : undefined}, anchor);
         } else {
-            repeat = normalizeRepeat({freq, interval}, anchor);
+            repeat = normalizeRepeat({freq, interval, skipHolidays: form.repeatSkipHolidays}, anchor);
         }
     }
     const patch: DataPatch = {
@@ -261,12 +265,14 @@ export const repeatFreqOptions = (kind: "task" | "habit", t: TFunc): SelectOptio
     if (kind === "task") {
         return [
             {value: "none", label: t("repeatNone", "不重复")},
+            {value: "workday", label: t("repeatWorkday", "每个工作日")},
             {value: "daily", label: t("repeatDaily", "每天")},
             {value: "weekly", label: t("repeatWeeklyDaysMode", "每周（指定周几）")},
             {value: "monthly", label: t("repeatMonthlyDayMode", "每月（指定日期）")},
         ];
     }
     return [
+        {value: "workday", label: t("repeatWorkday", "每个工作日")},
         {value: "daily", label: t("repeatDaily", "每天")},
         {value: "weekly", label: t("repeatWeeklyDaysMode", "每周（指定周几）")},
         {value: "weeklyCount", label: t("repeatWeeklyCountMode", "每周 N 次")},
@@ -331,24 +337,31 @@ export const buildRepeatFromInline = (
     countRaw: string,
     weekdays: number[],
     today: ISODate,
+    skipHolidays = false,
 ): ThRepeat | null => {
+    if (freq === "none" || freq === "") {
+        return null;
+    }
+    if (freq === "workday") {
+        return normalizeRepeat({freq: "workday"}, base.created || today);
+    }
     if (freq !== "daily" && freq !== "weekly" && freq !== "monthly" && freq !== "weeklyCount" && freq !== "monthlyCount") {
         return null;
     }
     const anchor = base.created || today;
     const interval = parsePositiveNumber(intervalRaw, 1, 999, 1);
     if (freq === "weekly") {
-        return normalizeRepeat({freq, interval, weekdays}, anchor);
+        return normalizeRepeat({freq, interval, weekdays, skipHolidays}, anchor);
     }
     if (freq === "monthly") {
         const rawDay = Number(dayRaw);
-        return normalizeRepeat({freq, interval, day: Number.isFinite(rawDay) ? rawDay : dayOf(today)}, anchor);
+        return normalizeRepeat({freq, interval, day: Number.isFinite(rawDay) ? rawDay : dayOf(today), skipHolidays}, anchor);
     }
     if (freq === "weeklyCount" || freq === "monthlyCount") {
         const rawCount = Number(countRaw);
         return normalizeRepeat({freq, count: Number.isFinite(rawCount) ? rawCount : undefined}, anchor);
     }
-    return normalizeRepeat({freq, interval}, anchor);
+    return normalizeRepeat({freq, interval, skipHolidays}, anchor);
 };
 
 export const normalizeCountForFreq = (freq: string, currentRaw: string): string => {

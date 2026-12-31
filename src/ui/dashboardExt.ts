@@ -149,6 +149,9 @@ const REPEAT_WEEKDAY_CN = ["一", "二", "三", "四", "五", "六", "日"];
 
 /** 把重复规则编码成下拉框值，便于“智能识别日期”自动选中。 */
 export const encodeRepeatValue = (rule: ThRepeat): string => {
+    if (rule.freq === "workday") {
+        return "workday";
+    }
     if (rule.freq === "daily") {
         return "daily";
     }
@@ -157,6 +160,9 @@ export const encodeRepeatValue = (rule: ThRepeat): string => {
         return days.length > 0 ? `weekly:${days.join(",")}` : "weekly";
     }
     if (rule.freq === "monthly") {
+        if (rule.day === 31) {
+            return "monthly:last";
+        }
         return rule.day ? `monthly:${rule.day}` : "monthly";
     }
     return "keep";
@@ -168,6 +174,9 @@ export const repeatSelectLabel = (value: string, t: TFunc): string => {
     }
     if (value === "keep") {
         return t("repeatKeep", "保持原重复规则");
+    }
+    if (value === "workday") {
+        return t("repeatWorkday", "每个工作日");
     }
     if (value === "daily") {
         return t("repeatDaily", "每天");
@@ -185,8 +194,14 @@ export const repeatSelectLabel = (value: string, t: TFunc): string => {
     if (value === "monthly") {
         return t("repeatMonthly", "每月");
     }
+    if (value === "monthly:last") {
+        return t("repeatMonthlyLast", "每月最后一天");
+    }
     if (value.startsWith("monthly:")) {
         const day = Number(value.slice("monthly:".length));
+        if (day === 31) {
+            return t("repeatMonthlyLast", "每月最后一天");
+        }
         return day >= 1 && day <= 31
             ? `${t("repeatMonthly", "每月")}${day}${t("repeatDaySuffix", "号")}`
             : t("repeatMonthly", "每月");
@@ -202,6 +217,9 @@ export const decodeRepeatSelectValue = (value: string, due?: string): ThRepeat |
     if (value === "keep") {
         return undefined;
     }
+    if (value === "workday") {
+        return {freq: "workday", interval: 1};
+    }
     if (value === "daily") {
         return {freq: "daily", interval: 1};
     }
@@ -215,6 +233,9 @@ export const decodeRepeatSelectValue = (value: string, due?: string): ThRepeat |
             days.push(jsDay === 0 ? 7 : jsDay);
         }
         return {freq: "weekly", interval: 1, weekdays: [...new Set(days)].sort((a, b) => a - b)};
+    }
+    if (value === "monthly:last") {
+        return {freq: "monthly", interval: 1, day: 31};
     }
     if (value === "monthly" || value.startsWith("monthly:")) {
         const parsed = value.startsWith("monthly:") ? Number(value.slice("monthly:".length)) : dueDate.getDate();

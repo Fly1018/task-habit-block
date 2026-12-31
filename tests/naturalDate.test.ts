@@ -161,8 +161,13 @@ describe("自然语言日期时间识别", () => {
 
         const workday = parseNaturalDateTime("每个工作日早上9点站会", TODAY, 9 * 60);
         assert.equal(workday.date, "2026-12-30");
-        assert.deepEqual(workday.repeat, {freq: "weekly", interval: 1, weekdays: [1, 2, 3, 4, 5]});
+        assert.deepEqual(workday.repeat, {freq: "workday", interval: 1});
         assert.equal(workday.cleanTitle, "站会");
+
+        const monthLast = parseNaturalDateTime("每月最后一天交水电费", TODAY, 9 * 60);
+        assert.equal(monthLast.date, "2026-12-31");
+        assert.deepEqual(monthLast.repeat, {freq: "monthly", interval: 1, day: 31});
+        assert.equal(monthLast.cleanTitle, "交水电费");
     });
 
     it("没有日期或时间的普通标题保持不变", () => {

@@ -1,10 +1,11 @@
 import {addDays, addMonthsISO, isValidISO, maxISO, todayISO, type ISODate} from "./date";
-import {nextOccurrence} from "./recurrence";
+import {nextOccurrence, isScheduledOn} from "./recurrence";
 import {anchorOf} from "./stats";
 import {
     LOG_LIMIT,
     activePause,
     defaultQuantityStep,
+    isCountBasedRule,
     isPausedOn,
     normalizeData,
     normalizeEstimate,
@@ -238,6 +239,48 @@ export const bumpHabitValue = (data: ThData, direction: 1 | -1, today: ISODate =
     const step = defaultQuantityStep(data.quantity);
     const next = Math.max(0, Math.round((current + direction * step) * 100) / 100);
     return logHabitValue(data, next, today);
+};
+
+/** 某个历史日期是否允许补卡：习惯、过去日期、不早于规则起点、不在暂停日、固定日程当天有安排。 */
+export const isBackfillableHabitDate = (data: ThData, date: string, today: ISODate = todayISO()): date is ISODate => {
+    if (data.kind !== "habit" || !data.repeat || !isValidISO(date) || date >= today) {
+        return false;
+    }
+    const anchor = anchorOf(data, today);
+    if (date < anchor || isPausedOn(data.pauses, date)) {
+        return false;
+    }
+    if ((data.history ?? []).includes(date)) {
+        return false;
+    }
+    if (!isCountBasedRule(data.repeat) && !isScheduledOn(data.repeat, date, anchor)) {
+        return false;
+    }
+    return true;
+};
+
+/**
+ * 习惯补卡：把过去某一天记为已完成（数量型习惯按目标值补满）。
+ * 固定日程只能补当天有安排的日期；按次数习惯任意非暂停日均可补。
+ * 已打卡、未来日期、暂停日、早于创建日或非日程日一律原样返回。
+ */
+export const backfillHabit = (data: ThData, date: string, today: ISODate = todayISO()): ThData => {
+    if (!isBackfillableHabitDate(data, date, today)) {
+        return data;
+    }
+    const history = new Set(data.history ?? []);
+    history.add(date);
+    const next: ThData = {...data, history: Array.from(history)};
+    if (data.skips?.includes(date)) {
+        next.skips = data.skips.filter((day) => day !== date);
+    }
+    if (data.quantity) {
+        next.values = {...(data.values ?? {}), [date]: data.quantity.target};
+        next.log = appendLog(data, {d: today, op: "backfill", from: date, to: String(data.quantity.target)});
+    } else {
+        next.log = appendLog(data, {d: today, op: "backfill", from: date});
+    }
+    return normalizeData(next, data.kind, today);
 };
 
 /** 设置一次性任务的状态（待办 / 进行中 / 已完成 / 已取消）。 */

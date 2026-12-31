@@ -45,6 +45,7 @@ let remindTime = $state(edit?.kind === "task" ? (edit.remindTime ?? "") : "");
 let estimate = $state(edit?.kind === "task" && edit.estimate ? String(edit.estimate) : "");
 let tags = $state(edit?.kind === "task" ? (edit.tags ?? []).join(", ") : "");
 let repeatValue = $state(edit?.kind === "task" && edit.repeat ? encodeRepeatValue(edit.repeat) : "");
+let skipHolidays = $state(edit?.kind === "task" && edit.repeat?.skipHolidays === true);
 let priorityValue = $state(String(edit?.kind === "task" ? (edit.priority ?? 0) : 0));
 let projectValue = $state(edit?.kind === "task" ? (edit.projectId ?? "") : "");
 let target = $state(edit?.kind === "habit" && edit.quantity ? String(edit.quantity.target) : "");
@@ -68,13 +69,14 @@ let subtasks = $state<SubtaskDraft[]>(untrack(() => (edit?.kind === "task" ? (ed
 let subtaskListEl: HTMLElement | undefined = $state();
 
 const repeatOptions = $derived.by(() => {
-    const values = ["", "daily", "weekly", "monthly"];
+    const values = ["", "workday", "daily", "weekly", "monthly", "monthly:last"];
     const options = values.map((value): [string, string] => [value, repeatSelectLabel(value, t)]);
     if (repeatValue && !values.includes(repeatValue)) {
         options.push([repeatValue, repeatSelectLabel(repeatValue, t)]);
     }
     return options;
 });
+const skipHolidaysVisible = $derived(repeatValue === "daily" || repeatValue === "weekly" || repeatValue.startsWith("weekly:") || repeatValue === "monthly" || repeatValue.startsWith("monthly:"));
 const priorityOptions = $derived([0, 1, 2, 3].map((value): [string, string] => [
     String(value),
     value === 0 ? t("priorityNone", "无优先级") : priorityText(value, t),
@@ -253,6 +255,16 @@ export function applyDetected(result: {date?: string; time?: string; cleanTitle?
                                 {/if}
                             </div>
                         </div>
+
+                        {#if skipHolidaysVisible}
+                            <label class="thb-form-row thb-form-row--check">
+                                <span class="thb-form-row__label">{t("skipHolidaysLabel", "跳过节假日")}</span>
+                                <span class="thb-check-line">
+                                    <input type="checkbox" data-qa-field="skipHolidays" bind:checked={skipHolidays} />
+                                    <span>{t("skipHolidaysHint", "法定节假日不安排（内置 2024–2027 年安排）")}</span>
+                                </span>
+                            </label>
+                        {/if}
 
                         <div class="thb-form-row">
                             <span class="thb-form-row__label">{t("projectAssignLabel", "所属项目")}</span>

@@ -18,3 +18,16 @@ export interface PostponeCustomView {
     cancelLabel: string;
     confirmLabel: string;
 }
+
+export interface BackfillModalView {
+    title: string;
+    hint: string;
+    dateLabel: string;
+    dateValue: string;
+    minDate: string;
+    maxDate: string;
+    rangeError: string;
+    closeTitle: string;
+    cancelLabel: string;
+    confirmLabel: string;
+}

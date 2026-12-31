@@ -5,18 +5,20 @@ export const DATA_VERSION = 1;
 export type ThKind = "task" | "habit";
 /** 0 无，1 低，2 中，3 高 */
 export type ThPriority = 0 | 1 | 2 | 3;
-export type ThFreq = "daily" | "weekly" | "monthly" | "weeklyCount" | "monthlyCount";
+export type ThFreq = "daily" | "weekly" | "monthly" | "weeklyCount" | "monthlyCount" | "workday";
 
 export interface ThRepeat {
     freq: ThFreq;
-    /** 间隔：每 interval 天 / 周 / 月，>= 1（按次数重复时为 1） */
+    /** 间隔：每 interval 天 / 周 / 月，>= 1（工作日与按次数重复时为 1） */
     interval: number;
     /** freq=weekly 时生效：1=周一 … 7=周日，升序去重 */
     weekdays?: number[];
-    /** freq=monthly 时生效：每月几号，1..31（遇到小月自动压到当月最后一天） */
+    /** freq=monthly 时生效：每月几号，1..31（遇到小月自动压到当月最后一天；31 即每月最后一天） */
     day?: number;
     /** freq=weeklyCount / monthlyCount 时生效：每周 / 每月任意完成 count 次 */
     count?: number;
+    /** 固定日程（每天 / 每周 / 每月）跳过中国内地法定节假日；工作日规则本身已按法定工作日安排 */
+    skipHolidays?: boolean;
 }
 
 /** 任务状态：待办 / 进行中 / 已完成 / 已取消（用于不重复的任务） */
@@ -43,7 +45,8 @@ export type ThLogOp =
     | "resume"
     | "status"
     | "edit"
-    | "focus";
+    | "focus"
+    | "backfill";
 
 /** 数量型习惯的目标：每次（每天）达到 target 即视为完成。 */
 export interface ThQuantity {
@@ -67,7 +70,7 @@ export const LOG_LIMIT = 500;
 const TASK_STATUSES: ThTaskStatus[] = ["todo", "doing", "done", "cancelled"];
 const LOG_OPS: ThLogOp[] = [
     "create", "complete", "uncomplete", "checkin", "uncheckin", "progress",
-    "postpone", "skip", "unskip", "pause", "resume", "status", "edit", "focus",
+    "postpone", "skip", "unskip", "pause", "resume", "status", "edit", "focus", "backfill",
 ];
 
 export const isTaskStatus = (value: unknown): value is ThTaskStatus =>
@@ -184,8 +187,12 @@ export const normalizeRepeat = (input: unknown, anchor: ISODate): ThRepeat | nul
     const raw = input as Record<string, unknown>;
     const intervalRaw = Number(raw.interval);
     const interval = Number.isFinite(intervalRaw) ? Math.min(999, Math.max(1, Math.floor(intervalRaw))) : 1;
+    const skipHolidays = raw.skipHolidays === true;
+    if (raw.freq === "workday") {
+        return {freq: "workday", interval: 1};
+    }
     if (raw.freq === "daily") {
-        return {freq: "daily", interval};
+        return {freq: "daily", interval, ...(skipHolidays ? {skipHolidays: true} : {})};
     }
     if (raw.freq === "weekly") {
         const source = Array.isArray(raw.weekdays) ? raw.weekdays : [];
@@ -196,14 +203,14 @@ export const normalizeRepeat = (input: unknown, anchor: ISODate): ThRepeat | nul
         if (weekdays.length === 0) {
             weekdays = [weekdayISO(anchor)];
         }
-        return {freq: "weekly", interval, weekdays};
+        return {freq: "weekly", interval, weekdays, ...(skipHolidays ? {skipHolidays: true} : {})};
     }
     if (raw.freq === "monthly") {
         const dayRaw = Number(raw.day);
         const day = Number.isInteger(dayRaw) && dayRaw >= 1 && dayRaw <= 31
             ? dayRaw
             : Math.min(31, Math.max(1, Number(anchor.slice(8, 10))));
-        return {freq: "monthly", interval, day};
+        return {freq: "monthly", interval, day, ...(skipHolidays ? {skipHolidays: true} : {})};
     }
     if (raw.freq === "weeklyCount") {
         const countRaw = Number(raw.count);

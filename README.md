@@ -7,7 +7,7 @@ A task and habit manager for SiYuan Note: put interactive task cards and habit c
 ## What You Can Do
 
 - **Task cards**: due dates, priorities, tags, estimates, subtasks, repeat rules, postpone / skip — all editable on the card.
-- **Habit cards**: daily / weekly / monthly / N-times-per-week / N-times-per-month schedules, streaks, heatmaps, pause, skip, and quantity habits (e.g. drink 2000 ml).
+- **Habit cards**: every workday (following Chinese statutory holidays and make-up workdays) / daily / weekly / monthly (including last day of month) / N-times-per-week / N-times-per-month schedules, streaks, heatmaps, pause, skip, backfill, and quantity habits (e.g. drink 2000 ml).
 - **Dashboard**: four main tabs — Today / Tasks / Habits / Review — with Inbox, seven task views, projects, reports and AI review.
 - **Focus timer**: Pomodoro with task binding or free focus; closing the dialog keeps the timer running and shows a mini capsule.
 - **Reminders & backup**: Feishu task / calendar reminders with two-way task sync for titles, due times and completion (habit events stay one-way; habit events support multi-stage offsets such as 1 day, 1 hour and 15 minutes before), plus daily automatic local backups with export / import / restore.
@@ -42,16 +42,17 @@ Top-right shortcuts:
 - **Edit directly on the card**: click the title, due date, priority, tags, estimate or repeat badge to edit — no separate form needed.
 - **Status**: one-off tasks support To Do / In Progress / Done / Cancelled; tick the circle to complete.
 - **Subtasks**: add and tick them inline. Each subtask can have its own due date, priority, estimate, tags, notes and Pomodoro settings. Completing all subtasks completes the parent.
-- **Repeat**: daily, every N days, weekly, every N weeks, monthly, every N months. Completing an occurrence advances to the next and records history.
+- **Repeat**: every workday, daily, every N days, weekly, every N weeks, monthly, every N months; fixed schedules can enable **Skip holidays** (built-in Chinese statutory holidays and make-up workdays for 2024–2027; years outside that range fall back to Mon–Fri); monthly supports last day of month. Completing an occurrence advances to the next and records history.
 - **Postpone & skip**: postpone by 1 day / 1 week / 1 month or a custom date; repeating tasks can skip one occurrence without counting as done or overdue.
 - **Estimate**: enter estimated minutes and see workload totals in Today, Week view and reports.
 - **Source-aware**: document tasks can jump back to their source block; local tasks stay only in plugin data.
 
 ### Habit Cards
 
-- **Schedules**: daily / every N days, selected weekdays / every N weeks, N times per week, selected day of month / every N months, N times per month.
+- **Schedules**: every workday (following Chinese statutory holidays and make-up workdays) / daily / every N days, selected weekdays / every N weeks, N times per week, selected day of month / last day of month / every N months, N times per month; fixed schedules can enable **Skip holidays**.
 - **One-click check-in**: tap the circle to check in or undo. A missed day does not break the streak by itself.
 - **Skip & pause**: skip today or pause for a while; skipped and paused days do not count as missed.
+- **Backfill**: click **🩹 Backfill** on a habit row or habit card to check in a past scheduled, unchecked day. Quantity habits fill to the daily target, and the action is recorded in history. Paused days, already checked days, and unscheduled days are rejected.
 - **Quantity habits**: set a target and unit (e.g. `2000 ml`, `30 pages`), then use − / + to record progress. Reaching the target checks in automatically.
 - **Stats & history**: streak, best streak, monthly completion, weekly dots, 12-week heatmap and recent activity history.
 

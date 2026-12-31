@@ -1,5 +1,6 @@
 import {addDays, isValidISO, type ISODate} from "./date";
 import type {ThRepeat} from "./model";
+import {isScheduledOn, nextOccurrence} from "./recurrence";
 
 export interface NaturalDateTimeResult {
     /** 截止日期 YYYY-MM-DD */
@@ -197,8 +198,11 @@ const findRepeat = (text: string, today: ISODate): RepeatMatch | undefined => {
     }
 
     const workday = tryMatch(/每(?:个)?工作日/, () => {
-        const weekdays = [1, 2, 3, 4, 5];
-        return {repeat: {freq: "weekly", interval: 1, weekdays}, date: nextDateForWeekdays(today, weekdays)};
+        const repeat: ThRepeat = {freq: "workday", interval: 1};
+        return {
+            repeat,
+            date: isScheduledOn(repeat, today, today) ? today : nextOccurrence(repeat, today, today),
+        };
     });
     if (workday) {
         return workday;
@@ -210,6 +214,14 @@ const findRepeat = (text: string, today: ISODate): RepeatMatch | undefined => {
     });
     if (weekend) {
         return weekend;
+    }
+
+    const monthlyLast = tryMatch(/每(?:个)?月(?:的)?最后(?:一)?天/, () => ({
+        repeat: {freq: "monthly", interval: 1, day: 31},
+        date: nextMonthlyDate(today, 31),
+    }));
+    if (monthlyLast) {
+        return monthlyLast;
     }
 
     const monthly = tryMatch(/每(?:个)?月\s*(\d{1,2}|[零〇一二两三四五六七八九十]+)\s*[号日]/, (m) => {

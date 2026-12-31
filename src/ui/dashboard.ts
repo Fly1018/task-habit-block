@@ -2,7 +2,9 @@ import {showMessage} from "siyuan";
 import {flushSync, mount, unmount} from "svelte";
 import {
     applyPatch,
+    backfillHabit,
     bumpHabitValue,
+    isBackfillableHabitDate,
     isChecked,
     isHabitPaused,
     isSkippedOn,
@@ -135,6 +137,7 @@ import {buildAiViewModel} from "./svelte/aiModels";
 import ConfirmDeleteModal from "./svelte/ConfirmDeleteModal.svelte";
 import EmptyState from "./svelte/EmptyState.svelte";
 import PostponeCustom from "./svelte/PostponeCustom.svelte";
+import BackfillModal from "./svelte/BackfillModal.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
@@ -142,7 +145,7 @@ import {buildInboxViewModel} from "./svelte/inboxModels";
 import {buildViewBarView, TASK_VIEW_ICONS, type ViewBarView} from "./svelte/viewBarModels";
 import {buildProjectCardView, buildProjectDetailView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
-import type {ConfirmDeleteView, PostponeCustomView} from "./svelte/modalModels";
+import type {BackfillModalView, ConfirmDeleteView, PostponeCustomView} from "./svelte/modalModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     fmt,
@@ -340,6 +343,7 @@ export class DashboardView {
     private bulkDeleteSubmitting = false;
     /** 自定义推迟日期弹窗：rowId 存在表示单个任务，空表示批量所选任务 */
     private postponeCustomTarget: {rowId?: string; bulk?: boolean} | null = null;
+    private backfillTargetId: string | null = null;
     private deleteSubmitting = false;
     private projectEditorId: string | null = null;
     /** 项目详情页：当前点进查看的项目 ID（含收件箱） */
@@ -368,6 +372,7 @@ export class DashboardView {
     private bulkDeleteProps: {view: ConfirmDeleteView; rootClass: string; cancelAction: string; confirmAction: string} | null = null;
     private bulkDeleteInstance: Record<string, any> | null = null;
     private postponeInstance: Record<string, any> | null = null;
+    private backfillInstance: Record<string, any> | null = null;
     private settingsExtraInstances: Record<string, any>[] = [];
     private focusModalInstance: Record<string, any> | null = null;
     private settingsModalInstance: Record<string, any> | null = null;
@@ -1685,6 +1690,11 @@ export class DashboardView {
                     this.openDeleteConfirm(row);
                 }
                 return;
+            case "backfill-open":
+                if (row) {
+                    this.openBackfill(row);
+                }
+                return;
             case "row-status-set": {
                 const nextStatus = target.dataset.status;
                 if (row && (nextStatus === "todo" || nextStatus === "doing" || nextStatus === "done" || nextStatus === "cancelled")) {
@@ -2092,6 +2102,7 @@ export class DashboardView {
         this.closeDeleteConfirm();
         this.closeBulkDeleteConfirm();
         this.closePostponeCustom();
+        this.closeBackfill();
         this.clearSettingsExtraInstances();
         if (this.focusModalInstance) {
             void unmount(this.focusModalInstance);
@@ -4111,6 +4122,103 @@ export class DashboardView {
         });
     }
 
+    private openBackfill(row: DashboardRow): void {
+        if (row.data.kind !== "habit" || !row.data.repeat) {
+            return;
+        }
+        this.backfillTargetId = row.id;
+        this.renderBackfill();
+    }
+
+    private closeBackfill(): void {
+        this.backfillTargetId = null;
+        if (this.backfillInstance) {
+            void unmount(this.backfillInstance);
+            this.backfillInstance = null;
+        }
+    }
+
+    private buildBackfillView(row: DashboardRow): BackfillModalView | null {
+        const t = this.t;
+        if (row.data.kind !== "habit" || !row.data.repeat) {
+            return null;
+        }
+        const today = todayISO();
+        const yesterday = addDays(today, -1);
+        const minDate = row.data.created || anchorOf(row.data, today);
+        let defaultDate = yesterday;
+        for (let offset = 1; offset <= 60; offset++) {
+            const candidate = addDays(today, -offset);
+            if (isBackfillableHabitDate(row.data, candidate, today)) {
+                defaultDate = candidate;
+                break;
+            }
+        }
+        return {
+            title: `🩹 ${t("backfillTitle", "补卡")}`,
+            hint: fmt(t("backfillHint", "为「{title}」选择要补卡的日期；固定日程只能补有安排的日期，数量型习惯按目标值补满"), {
+                title: String(row.data.title || t("unnamedHabit", "未命名习惯")),
+            }),
+            dateLabel: t("backfillDateLabel", "补卡日期"),
+            dateValue: defaultDate,
+            minDate,
+            maxDate: yesterday,
+            rangeError: fmt(t("backfillRangeError", "请选择 {min} 至 {max} 之间且未打卡的日期"), {
+                min: minDate,
+                max: yesterday,
+            }),
+            closeTitle: t("close", "关闭"),
+            cancelLabel: t("cancel", "取消"),
+            confirmLabel: `✓ ${t("backfillConfirm", "确认补卡")}`,
+        };
+    }
+
+    private renderBackfill(): void {
+        if (this.backfillInstance) {
+            void unmount(this.backfillInstance);
+            this.backfillInstance = null;
+        }
+        const row = this.backfillTargetId ? this.rows.find((item) => item.id === this.backfillTargetId) : undefined;
+        if (!row) {
+            this.backfillTargetId = null;
+            return;
+        }
+        const view = this.buildBackfillView(row);
+        if (!view) {
+            this.backfillTargetId = null;
+            return;
+        }
+        this.backfillInstance = mount(BackfillModal, {
+            target: this.container,
+            props: {
+                view,
+                onClose: () => this.closeBackfill(),
+                onConfirm: (date: string) => this.applyBackfillDate(date),
+            },
+        });
+    }
+
+    private async applyBackfillDate(date: string): Promise<boolean> {
+        const t = this.t;
+        const row = this.backfillTargetId ? this.rows.find((item) => item.id === this.backfillTargetId) : undefined;
+        const today = todayISO();
+        if (!row || !isBackfillableHabitDate(row.data, date, today)) {
+            showMessage(t("backfillInvalidDate", "该日期不在习惯日程内、已打卡或不可补卡，请换一天"), 3200, "error");
+            return false;
+        }
+        const next = backfillHabit(row.data, date, today);
+        if (next === row.data) {
+            return false;
+        }
+        this.closeBackfill();
+        await this.mutate(row, () => next);
+        showMessage(fmt(t("backfillDone", "已为「{title}」补卡 {date}"), {
+            title: String(row.data.title || t("unnamedHabit", "未命名习惯")),
+            date,
+        }), 2400, "info");
+        return true;
+    }
+
     private async applyPostponeDate(nextDate: string): Promise<boolean> {
         const t = this.t;
         if (!isValidISO(nextDate)) {
@@ -4247,6 +4355,10 @@ export class DashboardView {
                         ? Math.min(1440, Math.round(estimateNum))
                         : null;
                     const repeatChoice = decodeRepeatSelectValue(getField("repeat")?.value ?? "", due ?? undefined);
+                    const skipHolidays = (getField("skipHolidays") as HTMLInputElement | undefined)?.checked === true;
+                    if (repeatChoice && repeatChoice.freq !== "workday" && !["weeklyCount", "monthlyCount"].includes(repeatChoice.freq)) {
+                        repeatChoice.skipHolidays = skipHolidays;
+                    }
                     const projectId = (getField("projectId")?.value ?? "").trim() || null;
                     const subtasks = this.readQuickSubtasks(modal, editRow.data.subtasks ?? []);
                     next = applyPatch(editRow.data, {
@@ -4331,6 +4443,10 @@ export class DashboardView {
             }
             const repeatChoice = decodeRepeatSelectValue(getField("repeat")?.value ?? "", input.due);
             if (repeatChoice) {
+                const skipHolidays = (getField("skipHolidays") as HTMLInputElement | undefined)?.checked === true;
+                if (repeatChoice.freq !== "workday" && !["weeklyCount", "monthlyCount"].includes(repeatChoice.freq)) {
+                    repeatChoice.skipHolidays = skipHolidays;
+                }
                 input.repeat = repeatChoice;
             }
             const projectId = (getField("projectId")?.value ?? "").trim();

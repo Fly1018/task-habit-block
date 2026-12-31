@@ -44,6 +44,8 @@ const statusChoices = $derived(CARD_STATUSES.map((status) => ({value: status, la
 const weekNames = $derived(weekdayNames(t));
 const hasRepeat = $derived(form.repeatFreq !== "none");
 const intervalVisible = $derived(["daily", "weekly", "monthly"].includes(form.repeatFreq));
+const skipHolidaysVisible = $derived(["daily", "weekly", "monthly"].includes(form.repeatFreq));
+const monthlyLastDay = $derived(form.repeatFreq === "monthly" && Number(form.repeatDay) === 31);
 const intervalUnit = $derived(form.repeatFreq === "weekly" ? t("unitWeeks", "周") : form.repeatFreq === "monthly" ? t("unitMonths", "个月") : t("unitDays", "天"));
 const countPrefix = $derived(form.repeatFreq === "weeklyCount" ? t("countPerWeek", "每周") : t("countPerMonth", "每月"));
 const countMax = $derived(form.repeatFreq === "weeklyCount" ? "7" : "31");
@@ -258,8 +260,30 @@ function handleKeydown(event: KeyboardEvent): void {
                 {#if form.repeatFreq === "monthly"}
                     <span class="thb-editor__inline" data-repeat-for="monthly">
                         <span class="thb-editor__hint">{t("monthDayLabel", "每月几号")}</span>
-                        <input type="number" class="b3-text-field thb-input thb-input--num" min="1" max="31" data-field="repeat-day" value={form.repeatDay} oninput={(event) => handleFormInput("repeatDay", event)} />
+                        <label class="thb-check-line">
+                            <input
+                                type="checkbox"
+                                data-field="repeat-last-day"
+                                checked={monthlyLastDay}
+                                onchange={(event) => setForm("repeatDay", event.currentTarget.checked ? "31" : "1")}
+                            />
+                            <span>{t("repeatMonthlyLast", "每月最后一天")}</span>
+                        </label>
+                        {#if !monthlyLastDay}
+                            <input type="number" class="b3-text-field thb-input thb-input--num" min="1" max="30" data-field="repeat-day" value={form.repeatDay} oninput={(event) => handleFormInput("repeatDay", event)} />
+                        {/if}
                     </span>
+                {/if}
+                {#if skipHolidaysVisible}
+                    <label class="thb-editor__inline thb-check-line" data-repeat-for="skip-holidays">
+                        <input
+                            type="checkbox"
+                            data-field="repeat-skip-holidays"
+                            checked={form.repeatSkipHolidays}
+                            onchange={(event) => (form.repeatSkipHolidays = event.currentTarget.checked)}
+                        />
+                        <span>{t("skipHolidaysLabel", "跳过节假日")}</span>
+                    </label>
                 {/if}
             </div>
         </div>

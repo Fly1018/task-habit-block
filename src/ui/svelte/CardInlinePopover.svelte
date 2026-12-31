@@ -42,6 +42,7 @@ let repeatInterval = $state(untrack(() => String(data.repeat?.interval ?? 1)));
 let repeatDay = $state(untrack(() => String(data.repeat?.freq === "monthly" ? (data.repeat.day ?? dayOf(today)) : dayOf(today))));
 let repeatCount = $state(untrack(() => String(isCountBasedRule(data.repeat) ? (data.repeat?.count ?? 3) : 3)));
 let weekdays = $state<number[]>(untrack(() => (data.repeat?.freq === "weekly" ? [...(data.repeat.weekdays ?? [])] : [])));
+let skipHolidays = $state(untrack(() => data.repeat?.skipHolidays === true));
 
 const titleText = $derived.by(() => {
     if (panelKey === "priority") return t("priorityLabel", "优先级");
@@ -59,6 +60,8 @@ const kindText = $derived(data.kind);
 const freqOptions = $derived(repeatFreqOptions(kindText, t));
 const weekNames = $derived(weekdayNames(t));
 const intervalVisible = $derived(["daily", "weekly", "monthly"].includes(repeatFreq));
+const skipHolidaysVisible = $derived(["daily", "weekly", "monthly"].includes(repeatFreq));
+const monthlyLastDay = $derived(repeatFreq === "monthly" && Number(repeatDay) === 31);
 const unitText = $derived(repeatFreq === "weekly" ? t("unitWeeks", "周") : repeatFreq === "monthly" ? t("unitMonths", "个月") : t("unitDays", "天"));
 const countPrefix = $derived(repeatFreq === "weeklyCount" ? t("countPerWeek", "每周") : t("countPerMonth", "每月"));
 
@@ -110,6 +113,7 @@ function save(): void {
             day: repeatDay,
             count: repeatCount,
             weekdays: [...weekdays],
+            skipHolidays,
         });
     }
 }
@@ -273,9 +277,21 @@ const priorityValue = $derived(String(data.priority ?? 0));
                         </label>
                     {/if}
                     {#if repeatFreq === "monthly"}
-                        <label class="thb-inline-field">
+                        <div class="thb-inline-field">
                             <span class="thb-inline-field__label">{t("monthDayLabel", "每月几号")}</span>
-                            <input type="number" class="thb-inline-input" min="1" max="31" step="1" value={repeatDay} oninput={(event) => (repeatDay = event.currentTarget.value)} />
+                            <label class="thb-check-line">
+                                <input type="checkbox" checked={monthlyLastDay} onchange={(event) => (repeatDay = event.currentTarget.checked ? "31" : "1")} />
+                                <span>{t("repeatMonthlyLast", "每月最后一天")}</span>
+                            </label>
+                            {#if !monthlyLastDay}
+                                <input type="number" class="thb-inline-input" min="1" max="30" step="1" value={repeatDay} oninput={(event) => (repeatDay = event.currentTarget.value)} />
+                            {/if}
+                        </div>
+                    {/if}
+                    {#if skipHolidaysVisible}
+                        <label class="thb-inline-field thb-check-line">
+                            <input type="checkbox" bind:checked={skipHolidays} />
+                            <span>{t("skipHolidaysLabel", "跳过节假日")}</span>
                         </label>
                     {/if}
                 </div>

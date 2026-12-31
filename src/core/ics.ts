@@ -204,15 +204,20 @@ const repeatLabelZh = (rule: ThRepeat | null | undefined): string => {
     if (!rule) {
         return "";
     }
+    if (rule.freq === "workday") {
+        return "每个工作日";
+    }
+    const suffix = rule.skipHolidays ? "（跳过节假日）" : "";
     if (rule.freq === "daily") {
-        return rule.interval > 1 ? `每 ${rule.interval} 天` : "每天";
+        return (rule.interval > 1 ? `每 ${rule.interval} 天` : "每天") + suffix;
     }
     if (rule.freq === "weekly") {
         const weekdays = (rule.weekdays ?? []).join("、");
-        return `${rule.interval > 1 ? `每 ${rule.interval} 周` : "每周"}${weekdays ? ` 周${weekdays}` : ""}`;
+        return `${rule.interval > 1 ? `每 ${rule.interval} 周` : "每周"}${weekdays ? ` 周${weekdays}` : ""}${suffix}`;
     }
     if (rule.freq === "monthly") {
-        return `${rule.interval > 1 ? `每 ${rule.interval} 月` : "每月"} ${rule.day ?? 1} 日`;
+        const day = rule.day === 31 ? "最后一天" : `${rule.day ?? 1} 日`;
+        return `${rule.interval > 1 ? `每 ${rule.interval} 月` : "每月"} ${day}${suffix}`;
     }
     if (rule.freq === "weeklyCount") {
         return `每周完成 ${rule.count ?? 1} 次`;

@@ -3,7 +3,9 @@ import {untrack} from "svelte";
 import {showMessage} from "siyuan";
 import {
     applyPatch,
+    backfillHabit,
     bumpHabitValue,
+    isBackfillableHabitDate,
     isChecked,
     isHabitPaused,
     isSkippedOn,
@@ -21,7 +23,7 @@ import {
     toggleSubtask,
     type PostponeChoice,
 } from "../../core/actions";
-import {isValidISO, type ISODate} from "../../core/date";
+import {addDays, isValidISO, type ISODate} from "../../core/date";
 import {
     isQuantityHabit,
     serializeData,
@@ -84,6 +86,8 @@ let showHistory = $state(false);
 let inlineOpen = $state<string | null>(null);
 let inlineSubtaskId = $state<string | null>(null);
 let addSubtaskTitle = $state("");
+let backfillOpen = $state(false);
+let backfillDate = $state(untrack(() => addDays(today, -1)));
 let rootEl: HTMLDivElement | undefined = $state();
 let addInputEl: HTMLInputElement | undefined = $state();
 
@@ -92,6 +96,8 @@ const projects = $derived(host.getProjects ? host.getProjects() : (host.projects
 const checked = $derived(isChecked(data, today));
 const paused = $derived(isHabitPaused(data, today));
 const skippedToday = $derived(isSkippedOn(data, today));
+const backfillValid = $derived(isBackfillableHabitDate(data, backfillDate, today));
+const backfillMin = $derived(data.created || anchorOf(data, today));
 const repeating = $derived(data.kind === "task" && Boolean(data.repeat));
 const status = $derived(data.kind === "task" ? taskStatus(data) : undefined);
 const pending = $derived(isTaskPending(data, today));
@@ -232,6 +238,21 @@ function editableTitle(base: string): string {
     return base ? `${base} · ${hint}` : hint;
 }
 
+function toggleBackfill(): void {
+    backfillOpen = !backfillOpen;
+    backfillDate = addDays(today, -1);
+}
+
+function submitBackfill(): void {
+    if (!backfillValid) {
+        return;
+    }
+    const next = backfillHabit(data, backfillDate, today);
+    if (next !== data && commit(next)) {
+        backfillOpen = false;
+    }
+}
+
 function commit(next: ThData): boolean {
     const ok = host.setContent(serializeData(next, today));
     if (!ok) {
@@ -364,6 +385,7 @@ function saveInline(payload: InlinePayload): void {
             payload.count,
             payload.weekdays,
             today,
+            payload.skipHolidays,
         );
         commit(applyPatch(data, {repeat}, today));
     }
@@ -938,8 +960,34 @@ function addSubtaskKeydown(event: KeyboardEvent): void {
                             <button type="button" class={`thb-quick-btn${paused ? " is-active" : ""}`} onclick={() => commit(togglePause(data, today))}>
                                 {paused ? `▶ ${t("resume", "恢复")}` : `⏸ ${t("pause", "暂停")}`}
                             </button>
+                            <button type="button" class={`thb-quick-btn${backfillOpen ? " is-active" : ""}`} onclick={toggleBackfill}>
+                                🩹 {t("backfill", "补卡")}
+                            </button>
                         {/if}
                     </div>
+                    {#if data.kind === "habit" && backfillOpen}
+                        <div class="thb-card__backfill">
+                            <input
+                                type="date"
+                                class="b3-text-field thb-input thb-backfill__date"
+                                min={backfillMin}
+                                max={addDays(today, -1)}
+                                bind:value={backfillDate}
+                                onkeydown={(event) => {
+                                    if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        submitBackfill();
+                                    }
+                                }}
+                            />
+                            <button type="button" class="thb-quick-btn" disabled={!backfillValid} onclick={submitBackfill}>
+                                {t("backfillConfirm", "确认补卡")}
+                            </button>
+                            {#if !backfillValid}
+                                <span class="thb-backfill__hint">{t("backfillInvalid", "请选择有安排且未打卡的过去日期")}</span>
+                            {/if}
+                        </div>
+                    {/if}
                 {/if}
 
                 {#if historyEntries.length > 0}

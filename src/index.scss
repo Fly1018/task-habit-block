@@ -15025,6 +15025,87 @@ button.thb-wk__habit:hover {
     font-size: 13.5px;
 }
 
+.thb-backfill-modal__panel {
+    width: min(400px, 100%);
+    gap: 14px;
+}
+
+.thb-backfill-modal__body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.thb-backfill-modal__hint {
+    color: var(--thb-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.thb-backfill-modal__body .thb-form-row__label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--thb-muted);
+}
+
+.thb-backfill-modal__date {
+    height: 40px;
+    border-radius: 10px;
+    font-size: 13.5px;
+}
+
+.thb-backfill-modal__error {
+    color: #d9534f;
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+
+.thb-check-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--thb-text, inherit);
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: normal;
+}
+
+.thb-check-line input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--thb-accent, #3b82f6);
+    flex: 0 0 auto;
+}
+
+.thb-card__backfill {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.thb-card__backfill .thb-backfill__date {
+    box-sizing: border-box;
+    height: 28px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+.thb-card__backfill .thb-quick-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.thb-backfill__hint {
+    color: var(--thb-muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+
 @media (max-width: 540px) {
     .thb-modal .thb-quickadd__grid {
         grid-template-columns: 1fr;
