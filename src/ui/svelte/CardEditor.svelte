@@ -170,6 +170,13 @@ function handleKeydown(event: KeyboardEvent): void {
 
     <div class="thb-editor__grid">
         {#if kind === "task"}
+            <div class="thb-editor__row thb-editor__row--start">
+                <span class="thb-editor__label">{t("startDateLabel", "开始日期")}</span>
+                <div class="thb-editor__controls">
+                    <input type="date" class="thb-input thb-input--date" data-field="start" value={form.start} oninput={(event) => handleFormInput("start", event)} />
+                    <span class="thb-editor__hint">{t("startDateHint", "甘特图排期起点，可留空")}</span>
+                </div>
+            </div>
             <div class="thb-editor__row thb-editor__row--due">
                 <span class="thb-editor__label">{t("dueLabel", "截止日期")}</span>
                 <div class="thb-editor__controls">

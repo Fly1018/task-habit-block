@@ -83,10 +83,12 @@ test("去重：同一天同一习惯即使在原始行中重复也只保留一�
     assert.deepEqual(dedupeRowsByTitle(sameTitle, (row) => row.title).map((row) => row.id), ["20261228132204-hs66tdp", "h3"]);
 });
 
-test("设置迁移：旧版启用视图自动补入周视图，新版本可自由关闭", () => {
+test("设置迁移：旧版启用视图自动补入周视图与甘特图，新版本可自由关闭", () => {
     const legacy = normalizeSettings({enabledTaskViews: ["list", "kanban", "matrix", "calendar", "timeline", "table"]});
-    assert.deepEqual(legacy.enabledTaskViews, ["list", "kanban", "matrix", "calendar", "timeline", "table", "week"]);
-    const customized = normalizeSettings({schemaVersion: 24, enabledTaskViews: ["list", "kanban"], taskGroupMode: "day"});
+    assert.deepEqual(legacy.enabledTaskViews, ["list", "kanban", "matrix", "calendar", "timeline", "gantt", "table", "week"]);
+    const beforeGantt = normalizeSettings({schemaVersion: 26, enabledTaskViews: ["list", "kanban"]});
+    assert.deepEqual(beforeGantt.enabledTaskViews, ["list", "kanban", "gantt"]);
+    const customized = normalizeSettings({schemaVersion: 27, enabledTaskViews: ["list", "kanban"], taskGroupMode: "day"});
     assert.deepEqual(customized.enabledTaskViews, ["list", "kanban"]);
     assert.equal(customized.taskGroupMode, "day");
     // 保存的自定义日期筛选保留起止日期

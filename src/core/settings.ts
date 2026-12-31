@@ -11,7 +11,7 @@ import {
 } from "./cloud";
 import {DEFAULT_BOT_SETTINGS, normalizeBotSettings, type BotSettings} from "./bot";
 import {DEFAULT_FEISHU_SETTINGS, normalizeFeishuSettings, type FeishuSettings} from "./feishu";
-import {normalizeQuantity, normalizeRemindTime, normalizeSubtasks, type ThKind, type ThPriority, type ThQuantity, type ThRepeat, type ThSubtask} from "./model";
+import {normalizeDependencyIds, normalizeQuantity, normalizeRemindTime, normalizeSubtasks, type ThKind, type ThPriority, type ThQuantity, type ThRepeat, type ThSubtask} from "./model";
 import {DEFAULT_POMODORO_SETTINGS, normalizePomodoroSettings, type PomodoroSettings} from "./pomodoro";
 import {normalizeProjects, type ThProject} from "./projects";
 import {normalizeReminderLeadDays, normalizeReminderTime} from "./reminder";
@@ -177,6 +177,10 @@ export interface QuickAddInput {
     projectId?: string;
     /** 新建任务时同时创建的子任务 */
     subtasks?: ThSubtask[];
+    /** 任务开始日期（甘特图排期） */
+    start?: string;
+    /** 新建任务时直接设置的前置任务 ID */
+    dependsOn?: string[];
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -300,7 +304,7 @@ const normalizeIcsSettings = (input: unknown): IcsSettings => {
 const FILTER_STATUSES: SavedFilterStatus[] = ["open", "all", "done", "cancelled"];
 const FILTER_DUES: SavedFilterDue[] = ["all", "today", "overdue", "week", "custom"];
 
-export const SETTINGS_SCHEMA_VERSION = 26;
+export const SETTINGS_SCHEMA_VERSION = 27;
 
 export const defaultSettings = (): PluginSettings => ({
     schemaVersion: SETTINGS_SCHEMA_VERSION,
@@ -407,6 +411,10 @@ export const normalizeSettings = (input: unknown): PluginSettings => {
     if (Array.isArray(raw.enabledTaskViews) && Number(raw.schemaVersion ?? 0) < 24 && !enabledViews.includes("week")) {
         enabledViews = normalizeEnabledTaskViews([...enabledViews, "week"]);
     }
+    // v0.46 迁移：旧设置里未出现过的甘特图一次性加入启用集合；之后由「管理视图」自由开关
+    if (Array.isArray(raw.enabledTaskViews) && Number(raw.schemaVersion ?? 0) < 27 && !enabledViews.includes("gantt")) {
+        enabledViews = normalizeEnabledTaskViews([...enabledViews, "gantt"]);
+    }
     const hasLegacyIcs = Boolean(raw.ics && typeof raw.ics === "object" && !Array.isArray(raw.ics));
     const legacyIcs = normalizeIcsSettings(raw.ics);
     return {
@@ -465,6 +473,9 @@ export const normalizeQuickAddInput = (input: QuickAddInput): QuickAddInput | un
         if (input.due && isValidISO(input.due)) {
             result.due = input.due;
         }
+        if (input.start && isValidISO(input.start)) {
+            result.start = input.start;
+        }
         const remindTime = normalizeRemindTime(input.remindTime);
         if (result.due && remindTime) {
             result.remindTime = remindTime;
@@ -486,6 +497,10 @@ export const normalizeQuickAddInput = (input: QuickAddInput): QuickAddInput | un
         const subtasks = normalizeSubtasks(input.subtasks);
         if (subtasks.length > 0) {
             result.subtasks = subtasks;
+        }
+        const dependsOn = normalizeDependencyIds(input.dependsOn);
+        if (dependsOn.length > 0) {
+            result.dependsOn = dependsOn;
         }
     } else {
         result.repeat = input.repeat ?? {freq: "daily", interval: 1};

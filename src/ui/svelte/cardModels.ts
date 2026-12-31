@@ -59,6 +59,7 @@ export interface SelectOption {
 
 export interface EditorForm {
     title: string;
+    start: string;
     due: string;
     remindTime: string;
     priority: string;
@@ -113,6 +114,7 @@ export const initEditorForm = (draft: ThData, today: ISODate): EditorForm => {
     }
     return {
         title: draft.title,
+        start: draft.start ?? "",
         due: draft.due ?? "",
         remindTime: draft.remindTime ?? "",
         priority: String(draft.priority ?? 0),
@@ -219,6 +221,7 @@ export const collectEditorForm = (
         repeat,
     };
     if (base.kind === "task") {
+        patch.start = form.start || null;
         patch.due = form.due || null;
         patch.remindTime = form.remindTime || null;
         const priority = Number(form.priority);

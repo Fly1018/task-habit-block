@@ -54,7 +54,7 @@ describe("飞书设置与 OAuth 纯函数", () => {
         assert.equal(defaults.includeHabits, true);
         assert.equal(DEFAULT_FEISHU_SETTINGS.appId, "");
         const settings = normalizeSettings({});
-        assert.equal(settings.schemaVersion, 26);
+        assert.equal(settings.schemaVersion, 27);
         assert.equal(settings.feishu.reminderTime, "09:00");
     });
 

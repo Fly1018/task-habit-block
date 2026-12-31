@@ -3,9 +3,9 @@ import type {ThData} from "./model";
 import {taskProject, type ThProject} from "./projects";
 
 /** 任务列表的展示方式（v0.24 在六视图基础上增加按天周视图）；所有视图共用同一份任务数据。 */
-export type TaskViewMode = "list" | "kanban" | "matrix" | "calendar" | "timeline" | "table" | "week";
+export type TaskViewMode = "list" | "kanban" | "matrix" | "calendar" | "timeline" | "gantt" | "table" | "week";
 
-export const TASK_VIEW_MODES: readonly TaskViewMode[] = ["list", "kanban", "matrix", "calendar", "timeline", "table", "week"];
+export const TASK_VIEW_MODES: readonly TaskViewMode[] = ["list", "kanban", "matrix", "calendar", "timeline", "gantt", "table", "week"];
 
 export const isTaskViewMode = (value: unknown): value is TaskViewMode =>
     typeof value === "string" && (TASK_VIEW_MODES as readonly string[]).includes(value);

@@ -175,7 +175,37 @@ export interface ThData {
     pomodoroFocusMinutes?: number;
     /** 任务所属项目 ID（v0.13 项目管理）；项目定义保存在插件设置中 */
     projectId?: string;
+    /** 任务开始日期（甘特图排期）；未设置时按截止日期当天显示 */
+    start?: ISODate;
+    /** 前置任务 ID 列表（必须先完成这些任务才能开始当前任务） */
+    dependsOn?: string[];
 }
+
+export const DEPENDENCY_LIMIT = 20;
+
+/** 规整前置任务 ID 列表：去空、去重、限制数量。 */
+export const normalizeDependencyIds = (input: unknown): string[] => {
+    if (!Array.isArray(input)) {
+        return [];
+    }
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const item of input) {
+        if (typeof item !== "string") {
+            continue;
+        }
+        const id = item.trim();
+        if (!id || seen.has(id)) {
+            continue;
+        }
+        seen.add(id);
+        ids.push(id);
+        if (ids.length >= DEPENDENCY_LIMIT) {
+            break;
+        }
+    }
+    return ids;
+};
 
 export const defaultRepeatFor = (kind: ThKind): ThRepeat | null =>
     kind === "habit" ? {freq: "daily", interval: 1} : null;
@@ -582,6 +612,13 @@ export const normalizeData = (
         const projectId = typeof raw.projectId === "string" ? raw.projectId.trim().slice(0, 80) : "";
         if (projectId) {
             data.projectId = projectId;
+        }
+        if (isValidISO(raw.start)) {
+            data.start = raw.start;
+        }
+        const dependsOn = normalizeDependencyIds(raw.dependsOn);
+        if (dependsOn.length > 0) {
+            data.dependsOn = dependsOn;
         }
     }
     if (quantity) {

@@ -3,10 +3,13 @@ import {tick, untrack} from "svelte";
 import {fmt, priorityText, type TFunc} from "../labels";
 import {encodeRepeatValue, repeatSelectLabel} from "../dashboardExt";
 import type {ThRepeat, ThSubtask} from "../../core/model";
+import type {DependencyRow} from "../../core/dependencies";
+import DependencyPicker from "./DependencyPicker.svelte";
 
 export interface QuickAddEditData {
     kind: "task" | "habit";
     title: string;
+    start?: string | null;
     due?: string | null;
     remindTime?: string | null;
     priority?: number;
@@ -15,6 +18,7 @@ export interface QuickAddEditData {
     projectId?: string | null;
     repeat?: ThRepeat | null;
     subtasks?: ThSubtask[];
+    dependsOn?: string[];
     quantity?: {target: number; unit?: string} | null;
 }
 
@@ -31,16 +35,22 @@ interface Props {
     prefillDate?: string;
     editRow?: QuickAddEditData;
     projects: QuickAddProjectOption[];
+    /** 可选的其它任务（用于选择前置任务） */
+    dependencyTasks?: DependencyRow[];
+    /** 编辑已有任务时的当前任务 ID */
+    currentTaskId?: string;
     onKindChange?: (kind: "task" | "habit") => void;
 }
 
-let {t, kind: initialKind, today, prefillDate, editRow, projects, onKindChange}: Props = $props();
+let {t, kind: initialKind, today, prefillDate, editRow, projects, dependencyTasks = [], currentTaskId = "", onKindChange}: Props = $props();
 const edit = untrack(() => editRow);
 const editing = Boolean(edit);
 
 let kind = $state<"task" | "habit">(untrack(() => initialKind));
 let title = $state(edit?.title ?? "");
+let start = $state(untrack(() => edit?.kind === "task" ? (edit.start ?? "") : ""));
 let due = $state(untrack(() => edit?.kind === "task" ? (edit.due ?? "") : (prefillDate || today)));
+let dependsOn = $state<string[]>(untrack(() => edit?.kind === "task" ? [...(edit.dependsOn ?? [])] : []));
 let remindTime = $state(edit?.kind === "task" ? (edit.remindTime ?? "") : "");
 let estimate = $state(edit?.kind === "task" && edit.estimate ? String(edit.estimate) : "");
 let tags = $state(edit?.kind === "task" ? (edit.tags ?? []).join(", ") : "");
@@ -224,6 +234,10 @@ export function applyDetected(result: {date?: string; time?: string; cleanTitle?
                     <div class="thb-quickadd__section-title">⚙ {t("quickAddTaskSettings", "任务设置")}</div>
                     <div class="thb-form-grid thb-quickadd__grid" bind:this={pickerWrap}>
                         <label class="thb-form-row">
+                            <span class="thb-form-row__label">{t("startDateLabel", "开始日期")}</span>
+                            <input type="date" class="thb-input thb-input--date" data-qa-field="start" bind:value={start} />
+                        </label>
+                        <label class="thb-form-row">
                             <span class="thb-form-row__label">{t("dueLabel", "截止日期")}</span>
                             <input type="date" class="thb-input thb-input--date" data-qa-field="due" bind:value={due} />
                         </label>
@@ -326,6 +340,20 @@ export function applyDetected(result: {date?: string; time?: string; cleanTitle?
                     {#if projects.length === 0}
                         <div class="thb-quickadd__note">📁 {t("projectPickerEmptyCustom", "还没有自定义项目，可在总览面板「项目」页新建")}</div>
                     {/if}
+                </div>
+
+                <div class="thb-quickadd__card thb-quickadd__deps">
+                    <div class="thb-quickadd__section-title">🔗 {t("dependenciesLabel", "前置任务")}</div>
+                    <input type="hidden" data-qa-field="dependsOn" value={dependsOn.join(",")} />
+                    <DependencyPicker
+                        tasks={dependencyTasks}
+                        currentId={currentTaskId}
+                        selected={dependsOn}
+                        {t}
+                        onChange={(ids) => {
+                            dependsOn = ids;
+                        }}
+                    />
                 </div>
 
                 <div class="thb-quickadd__card thb-quickadd__card--subtasks">

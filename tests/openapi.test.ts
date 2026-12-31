@@ -706,3 +706,37 @@ test("backfill action checks habit dates and writes history", async () => {
     assert.deepEqual(store.rows.find((row) => row.id === habit.blockId)?.data.history, ["2026-12-25"]);
     await expectCode(run(store, {action: "backfill", id: habit.blockId, date: "2026-12-25"}), "VALIDATION");
 });
+test("task start and dependsOn: create, update, cycle rejection and clear through OpenAPI", async () => {
+    const store = new MemoryStore();
+    const a = await run(store, {action: "create", kind: "task", title: "前置", start: "2026-12-28", due: "2026-12-30"});
+    const aId = String(a.blockId);
+    const b = await run(store, {
+        action: "create",
+        kind: "task",
+        title: "后续",
+        start: "2026-12-31",
+        due: "2027-01-03",
+        dependsOn: [aId],
+    });
+    const bId = String(b.blockId);
+    const bItem = b.item as Record<string, unknown>;
+    assert.equal(bItem.start, "2026-12-31");
+    assert.deepEqual(bItem.dependsOn, [aId]);
+
+    const aItem = (await run(store, {action: "get", id: aId})).item as Record<string, unknown>;
+    assert.equal(aItem.start, "2026-12-28");
+    assert.equal(aItem.dependsOn, undefined);
+
+    // 让前置任务反过来依赖后续任务会形成循环
+    await expectCode(run(store, {action: "update", id: aId, dependsOn: [bId]}), "VALIDATION");
+    // 引用不存在的任务被拒绝
+    await expectCode(run(store, {action: "update", id: bId, dependsOn: ["not-a-task"]}), "VALIDATION");
+    // 习惯不支持 start / dependsOn
+    const habit = await run(store, {action: "create", kind: "habit", title: "习惯"});
+    await expectCode(run(store, {action: "update", id: habit.blockId, start: "2026-12-28"}), "UNSUPPORTED");
+
+    const updated = await run(store, {action: "update", id: bId, start: "2027-01-01", dependsOn: []});
+    const item = updated.item as Record<string, unknown>;
+    assert.equal(item.start, "2027-01-01");
+    assert.equal(item.dependsOn, undefined);
+});

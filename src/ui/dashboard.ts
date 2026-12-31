@@ -44,6 +44,12 @@ import {
     buildTaskTriage,
     type TriageSuggestion,
 } from "../core/insights";
+import {
+    taskDependencyIds,
+    validateTaskDependencies,
+    type DependencyRow,
+} from "../core/dependencies";
+import {buildGanttModel} from "../core/gantt";
 import {isInboxTask, selectionToTaskTitle} from "../core/inbox";
 import {parseNaturalDateTime} from "../core/naturalDate";
 import {
@@ -123,6 +129,8 @@ import ProjectDetail from "./svelte/ProjectDetail.svelte";
 import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
+import GanttView from "./svelte/GanttView.svelte";
+import DependencyModal from "./svelte/DependencyModal.svelte";
 import AiView from "./svelte/AiView.svelte";
 import FocusModal from "./svelte/FocusModal.svelte";
 import SettingsModal from "./svelte/SettingsModal.svelte";
@@ -344,6 +352,7 @@ export class DashboardView {
     /** 自定义推迟日期弹窗：rowId 存在表示单个任务，空表示批量所选任务 */
     private postponeCustomTarget: {rowId?: string; bulk?: boolean} | null = null;
     private backfillTargetId: string | null = null;
+    private dependencyTargetId: string | null = null;
     private deleteSubmitting = false;
     private projectEditorId: string | null = null;
     /** 项目详情页：当前点进查看的项目 ID（含收件箱） */
@@ -373,6 +382,7 @@ export class DashboardView {
     private bulkDeleteInstance: Record<string, any> | null = null;
     private postponeInstance: Record<string, any> | null = null;
     private backfillInstance: Record<string, any> | null = null;
+    private dependencyInstance: Record<string, any> | null = null;
     private settingsExtraInstances: Record<string, any>[] = [];
     private focusModalInstance: Record<string, any> | null = null;
     private settingsModalInstance: Record<string, any> | null = null;
@@ -1120,6 +1130,16 @@ export class DashboardView {
                 }
                 return;
             }
+            case "gantt-edit-task":
+                if (row) {
+                    this.openEditRow(row);
+                }
+                return;
+            case "gantt-deps-open":
+                if (row) {
+                    this.openDependencyModal(row);
+                }
+                return;
             case "week-preset":
                 void this.applyWeekPreset();
                 return;
@@ -2103,6 +2123,7 @@ export class DashboardView {
         this.closeBulkDeleteConfirm();
         this.closePostponeCustom();
         this.closeBackfill();
+        this.closeDependencyModal();
         this.clearSettingsExtraInstances();
         if (this.focusModalInstance) {
             void unmount(this.focusModalInstance);
@@ -2398,6 +2419,8 @@ export class DashboardView {
             this.appendMatrixView(container, list);
         } else if (view === "week") {
             this.appendWeekView(container);
+        } else if (view === "gantt") {
+            this.appendGanttView(container, list, showCreate, emptyText);
         } else if (list.length === 0 && view !== "timeline") {
             this.appendEmptyState(container, emptyText, showCreate);
         } else if (view === "table") {
@@ -3121,6 +3144,30 @@ export class DashboardView {
                 row,
                 today: todayISO(),
                 busy: this.busy.has(row.id),
+                t: this.t,
+            },
+        });
+        this.rowInstances.push(instance);
+    }
+
+    private appendGanttView(parent: HTMLElement, rows: DashboardRow[], showCreate: boolean, emptyText: string): void {
+        if (rows.length === 0) {
+            this.appendEmptyState(parent, emptyText, showCreate);
+            return;
+        }
+        const allRows: DependencyRow[] = this.rows
+            .filter((row) => row.data.kind === "task")
+            .map((row) => ({id: row.id, data: row.data}));
+        const model = buildGanttModel({
+            rows,
+            allRows,
+            today: todayISO(),
+            projects: this.deps.getSettings().projects,
+        });
+        const instance = mount(GanttView, {
+            target: parent,
+            props: {
+                model,
                 t: this.t,
             },
         });
@@ -3876,6 +3923,8 @@ export class DashboardView {
                 prefillDate: this.quickPrefillDate,
                 editRow: editRow?.data,
                 projects: projects.map((project) => ({id: project.id, title: project.title, status: project.status})),
+                dependencyTasks: this.allTaskDependencyRows(),
+                currentTaskId: editRow?.id ?? "",
                 onKindChange: (kind: "task" | "habit") => {
                     this.quickAddKind = kind;
                 },
@@ -4130,6 +4179,80 @@ export class DashboardView {
         this.renderBackfill();
     }
 
+    private allTaskDependencyRows(): DependencyRow[] {
+        return this.rows
+            .filter((row) => row.data.kind === "task")
+            .map((row) => ({id: row.id, data: row.data}));
+    }
+
+    private openDependencyModal(row: DashboardRow): void {
+        if (row.data.kind !== "task") {
+            return;
+        }
+        this.dependencyTargetId = row.id;
+        this.renderDependencyModal();
+    }
+
+    private closeDependencyModal(): void {
+        this.dependencyTargetId = null;
+        if (this.dependencyInstance) {
+            void unmount(this.dependencyInstance);
+            this.dependencyInstance = null;
+        }
+    }
+
+    private renderDependencyModal(): void {
+        if (this.dependencyInstance) {
+            void unmount(this.dependencyInstance);
+            this.dependencyInstance = null;
+        }
+        const row = this.dependencyTargetId ? this.rows.find((item) => item.id === this.dependencyTargetId) : undefined;
+        if (!row || row.data.kind !== "task") {
+            this.dependencyTargetId = null;
+            return;
+        }
+        const instance = mount(DependencyModal, {
+            target: this.container,
+            props: {
+                taskId: row.id,
+                taskTitle: row.data.title || this.t("unnamedTask", "未命名任务"),
+                tasks: this.allTaskDependencyRows(),
+                initialSelected: taskDependencyIds(row.data),
+                t: this.t,
+                onClose: () => this.closeDependencyModal(),
+                onSave: (ids: string[]) => this.saveTaskDependencies(ids),
+            },
+        });
+        this.dependencyInstance = instance;
+    }
+
+    private async saveTaskDependencies(ids: string[]): Promise<boolean> {
+        const row = this.dependencyTargetId ? this.rows.find((item) => item.id === this.dependencyTargetId) : undefined;
+        if (!row || row.data.kind !== "task") {
+            this.closeDependencyModal();
+            return false;
+        }
+        const {ids: clean, rejected} = validateTaskDependencies(this.allTaskDependencyRows(), row.id, ids);
+        if (rejected.length > 0) {
+            showMessage(this.t("dependencyRejected", "部分前置任务无效或会形成循环依赖，请检查后再试"), 3600, "error");
+            return false;
+        }
+        const next = applyPatch(row.data, {dependsOn: clean}, todayISO());
+        if (JSON.stringify(next.dependsOn ?? []) === JSON.stringify(row.data.dependsOn ?? [])) {
+            this.closeDependencyModal();
+            return true;
+        }
+        this.closeDependencyModal();
+        await this.mutate(row, () => next);
+        if (row.data === next) {
+            showMessage(fmt(this.t("dependencySaved", "已更新「{title}」的前置任务"), {
+                title: String(row.data.title || this.t("unnamedTask", "未命名任务")),
+            }), 2400, "info");
+            return true;
+        }
+        return false;
+    }
+
     private closeBackfill(): void {
         this.backfillTargetId = null;
         if (this.backfillInstance) {
@@ -4343,6 +4466,8 @@ export class DashboardView {
                 const editToday = todayISO();
                 let next: ThData;
                 if (editRow.data.kind === "task") {
+                    const startRaw = (getField("start")?.value ?? "").trim();
+                    const start = startRaw && isValidISO(startRaw) ? startRaw : null;
                     const dueRaw = (getField("due")?.value ?? "").trim();
                     const due = dueRaw && isValidISO(dueRaw) ? dueRaw : null;
                     const remindRaw = (getField("remindTime")?.value ?? "").trim();
@@ -4360,15 +4485,31 @@ export class DashboardView {
                         repeatChoice.skipHolidays = skipHolidays;
                     }
                     const projectId = (getField("projectId")?.value ?? "").trim() || null;
+                    const depsRaw = (getField("dependsOn")?.value ?? "").trim();
+                    const depCheck = validateTaskDependencies(
+                        this.allTaskDependencyRows(),
+                        editRow.id,
+                        depsRaw ? depsRaw.split(",") : [],
+                    );
+                    if (depCheck.rejected.length > 0) {
+                        showMessage(t("dependencyRejected", "部分前置任务无效或会形成循环依赖，请检查后再试"), 3600, "error");
+                        this.quickSubmitting = false;
+                        if (submit) {
+                            submit.disabled = false;
+                        }
+                        return;
+                    }
                     const subtasks = this.readQuickSubtasks(modal, editRow.data.subtasks ?? []);
                     next = applyPatch(editRow.data, {
                         title,
+                        start,
                         due,
                         remindTime,
                         priority,
                         estimate,
                         tags: parseTagsInput(getField("tags")?.value ?? ""),
                         projectId,
+                        dependsOn: depCheck.ids,
                         subtasks,
                         ...(repeatChoice !== undefined ? {repeat: repeatChoice} : {}),
                     }, editToday);
@@ -4418,6 +4559,10 @@ export class DashboardView {
             }
         }
         if (kind === "task") {
+            const start = (getField("start")?.value ?? "").trim();
+            if (start && isValidISO(start)) {
+                input.start = start;
+            }
             const due = (getField("due")?.value ?? "").trim();
             if (due && isValidISO(due)) {
                 input.due = due;
@@ -4456,6 +4601,17 @@ export class DashboardView {
             const subtasks = this.readQuickSubtasks(modal);
             if (subtasks.length > 0) {
                 input.subtasks = subtasks;
+            }
+            const depsRaw = (getField("dependsOn")?.value ?? "").trim();
+            if (depsRaw) {
+                const depCheck = validateTaskDependencies(this.allTaskDependencyRows(), "", depsRaw.split(","));
+                if (depCheck.rejected.length > 0) {
+                    showMessage(t("dependencyRejected", "部分前置任务无效或会形成循环依赖，请检查后再试"), 3600, "error");
+                    return;
+                }
+                if (depCheck.ids.length > 0) {
+                    input.dependsOn = depCheck.ids;
+                }
             }
         } else {
             const tags = parseTagsInput(getField("tags-habit")?.value ?? "");

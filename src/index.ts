@@ -1876,6 +1876,12 @@ export default class TaskHabitBlockPlugin extends Plugin {
             if (payload.due) {
                 init.due = payload.due;
             }
+            if (payload.start) {
+                init.start = payload.start;
+            }
+            if (payload.dependsOn?.length) {
+                init.dependsOn = payload.dependsOn;
+            }
             if (payload.remindTime) {
                 init.remindTime = payload.remindTime;
             }

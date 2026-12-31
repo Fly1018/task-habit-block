@@ -82,6 +82,8 @@ test("时间线：逾期/今天/未来 7 天/更晚/已结束/无日期", () => 
 test("视图模式校验", () => {
     assert.equal(isTaskViewMode("kanban"), true);
     assert.equal(isTaskViewMode("matrix"), true);
+    assert.equal(isTaskViewMode("timeline"), true);
+    assert.equal(isTaskViewMode("gantt"), true);
     assert.equal(isTaskViewMode("table"), true);
     assert.equal(isTaskViewMode("week"), true);
     assert.equal(isTaskViewMode("board"), false);
@@ -89,13 +91,13 @@ test("视图模式校验", () => {
 });
 
 test("视图开关：规整、至少保留一个、关闭当前视图回退", () => {
-    const all = ["list", "kanban", "matrix", "calendar", "timeline", "table", "week"];
+    const all = ["list", "kanban", "matrix", "calendar", "timeline", "gantt", "table", "week"];
     assert.deepEqual(normalizeEnabledTaskViews(undefined), all);
     assert.deepEqual(normalizeEnabledTaskViews([]), all);
     assert.deepEqual(normalizeEnabledTaskViews(["table", "bogus", "list", "list"]), ["list", "table"]);
 
-    // 关闭「列表」后只剩其余六个
-    assert.deepEqual(toggleEnabledTaskView(all, "list", false), ["kanban", "matrix", "calendar", "timeline", "table", "week"]);
+    // 关闭「列表」后只剩其余七个
+    assert.deepEqual(toggleEnabledTaskView(all, "list", false), ["kanban", "matrix", "calendar", "timeline", "gantt", "table", "week"]);
     // 再次开启会按标准顺序回到第一位
     assert.deepEqual(toggleEnabledTaskView(["kanban", "table"], "list", true), ["list", "kanban", "table"]);
     // 最后一个视图不可关闭

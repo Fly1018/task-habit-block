@@ -45,7 +45,7 @@ const habitRow = (id: string, title: string, partial: Record<string, unknown> = 
 describe("飞书机器人配置与签名", () => {
     it("默认配置归一化并支持旧 ics 提醒字段迁移", () => {
         const defaults = normalizeSettings({});
-        assert.equal(defaults.schemaVersion, 26);
+        assert.equal(defaults.schemaVersion, 27);
         assert.equal(defaults.bot.enabled, true);
         assert.equal(defaults.bot.webhookUrl, "");
         assert.equal(defaults.bot.reminderTime, "09:00");

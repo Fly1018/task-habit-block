@@ -8,7 +8,7 @@ A task and habit manager for SiYuan Note: put interactive task cards and habit c
 
 - **Task cards**: due dates, priorities, tags, estimates, subtasks, repeat rules, postpone / skip — all editable on the card.
 - **Habit cards**: every workday (following Chinese statutory holidays and make-up workdays) / daily / weekly / monthly (including last day of month) / N-times-per-week / N-times-per-month schedules, streaks, heatmaps, pause, skip, backfill, and quantity habits (e.g. drink 2000 ml).
-- **Dashboard**: four main tabs — Today / Tasks / Habits / Review — with Inbox, seven task views, projects, reports and AI review.
+- **Dashboard**: four main tabs — Today / Tasks / Habits / Review — with Inbox, eight task views, projects, reports and AI review.
 - **Focus timer**: Pomodoro with task binding or free focus; closing the dialog keeps the timer running and shows a mini capsule.
 - **Reminders & backup**: Feishu task / calendar reminders with two-way task sync for titles, due times and completion (habit events stay one-way; habit events support multi-stage offsets such as 1 day, 1 hour and 15 minutes before), plus daily automatic local backups with export / import / restore.
 
@@ -24,7 +24,7 @@ A task and habit manager for SiYuan Note: put interactive task cards and habit c
 | Main tab | What it is for |
 | --- | --- |
 | **Today** | Today's progress, focus summary, key tasks, tasks due today, overdue tasks, and today's habits. |
-| **Tasks** | Inbox / All Tasks / Projects. All Tasks offers seven views: List, Board, Matrix, Calendar, Timeline, Table and Week, with filters, search, grouping and multi-sort. |
+| **Tasks** | Inbox / All Tasks / Projects. All Tasks offers eight views: List, Board, Matrix, Calendar, Timeline, Gantt, Table and Week, with filters, search, grouping and multi-sort. |
 | **Habits** | Streaks, best streak, monthly completion, this week's check-in dots and a 12-week heatmap. |
 | **Review** | Reports / AI Review: completion rates, workload, trends, project and habit stats, plus generated review summaries. |
 
@@ -58,7 +58,8 @@ Top-right shortcuts:
 
 ### Views, Filters & Projects
 
-- **Seven task views**: List / Board / Matrix / Calendar / Timeline / Table / Week. All views share the same data and update in real time.
+- **Eight task views**: List / Board / Matrix / Calendar / Timeline / Gantt / Table / Week. All views share the same data and update in real time.
+- **Task dependencies & Gantt**: Gantt bars and dependency arrows from start / due dates; pick predecessor tasks (cycles are blocked), see pending-predecessor badges and red schedule-conflict links when a successor starts before a predecessor ends; includes today jump, month bands and an unscheduled list.
 - **Grouping & sorting**: group by project; sort by smart order, due date, priority, status, project, estimate, created date or title, and chain multiple sort conditions.
 - **This Week**: jump into Week view from All Tasks, drag cards across days to reschedule, and add tasks per day.
 - **In-document task view block**: type `/task view` in a document to embed the same task set; switching views does not duplicate data.

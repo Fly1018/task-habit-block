@@ -26,6 +26,7 @@ import {
     type PostponeChoice,
 } from "./actions";
 import {isValidISO, todayISO, type ISODate} from "./date";
+import {validateTaskDependencies, type DependencyRejectReason} from "./dependencies";
 import {isInboxTask} from "./inbox";
 import {
     anchorOf,
@@ -157,6 +158,12 @@ export const OPEN_TOOL_INPUT_SCHEMA = {
         docId: {type: "string", description: "create 时可选：写入的文档 ID；不传则使用 quickAddDocId 或自动「任务与习惯收件箱」；writeToDocument=false 时不可传。"},
         writeToDocument: {type: "boolean", description: "create 时可选，默认 true：true 写入思源文档；false 不写入任何文档，只保存在插件私有数据 tasks.json，仍出现在 list / overview 和总览面板中。"},
         due: {type: "string", description: "截止日期 YYYY-MM-DD；update 时传空字符串可清除。"},
+        start: {type: "string", description: "任务开始日期 YYYY-MM-DD（甘特图排期用）；update 时传空字符串可清除。"},
+        dependsOn: {
+            type: "array",
+            items: {type: "string"},
+            description: "前置任务 ID 列表（必须先完成这些任务）；整体替换，update 传 [] 可清空；不允许引用自己或形成循环依赖。",
+        },
         priority: {type: "integer", enum: [0, 1, 2, 3], description: "优先级：0 无，1 低，2 中，3 高。"},
         estimate: {type: "number", description: "任务预计耗时（分钟）；update 传 0 或 null 可清除。"},
         pomodoroPlan: {type: "number", description: "任务预计番茄数（1..999）；update 传 0 或 null 可清除。"},
@@ -323,6 +330,42 @@ const parseTags = (value: unknown): string[] => {
         throw new OpenApiError("VALIDATION", "tags 必须是字符串数组。");
     }
     return normalizeTags(value);
+};
+
+const parseDependencyIds = (value: unknown): string[] => {
+    if (value === null) {
+        return [];
+    }
+    if (!Array.isArray(value)) {
+        throw new OpenApiError("VALIDATION", "dependsOn 必须是任务 ID 数组。");
+    }
+    const ids: string[] = [];
+    for (const item of value) {
+        if (typeof item !== "string") {
+            throw new OpenApiError("VALIDATION", "dependsOn 必须只包含字符串任务 ID。");
+        }
+        const id = item.trim();
+        if (id && !ids.includes(id)) {
+            ids.push(id);
+        }
+    }
+    return ids;
+};
+
+const dependencyRejectText = (reason: DependencyRejectReason): string => {
+    if (reason === "cycle") {
+        return "会形成循环依赖";
+    }
+    if (reason === "self") {
+        return "不能依赖自己";
+    }
+    if (reason === "limit") {
+        return "前置任务数量超过上限 20";
+    }
+    if (reason === "notTask") {
+        return "不是任务";
+    }
+    return "任务不存在";
 };
 
 const parseSubtasks = (value: unknown): ThSubtask[] => {
@@ -571,6 +614,12 @@ export const summarizeOpenRow = (row: OpenApiRow, today: ISODate): Record<string
         }
         if (data.repeat) {
             item.doneToday = checkedToday;
+        }
+        if (data.start) {
+            item.start = data.start;
+        }
+        if (data.dependsOn?.length) {
+            item.dependsOn = [...data.dependsOn];
         }
     } else {
         item.repeat = data.repeat ?? {freq: "daily", interval: 1};
@@ -844,6 +893,23 @@ export const executeOpenAction = async (
             if (input.due !== undefined && input.due !== null && input.due !== "") {
                 init.due = requireISO(input.due, "due");
             }
+            if (input.start !== undefined && input.start !== null && input.start !== "") {
+                init.start = requireISO(input.start, "start");
+            }
+            if (input.dependsOn !== undefined && input.dependsOn !== null) {
+                const desired = parseDependencyIds(input.dependsOn);
+                if (desired.length > 0) {
+                    const existingRows = await store.list();
+                    const result = validateTaskDependencies(existingRows, "", desired);
+                    if (result.rejected.length > 0) {
+                        const first = result.rejected[0];
+                        throw new OpenApiError("VALIDATION", `dependsOn 中的 ${first.id} ${dependencyRejectText(first.reason)}。`);
+                    }
+                    if (result.ids.length > 0) {
+                        init.dependsOn = result.ids;
+                    }
+                }
+            }
             if (input.priority !== undefined && input.priority !== null) {
                 init.priority = parsePriority(input.priority);
             }
@@ -941,6 +1007,26 @@ export const executeOpenAction = async (
             patch.due = input.due === null || input.due === "" ? null : requireISO(input.due, "due");
             touched = true;
         }
+        if (has(input, "start")) {
+            if (data.kind !== "task") {
+                throw new OpenApiError("UNSUPPORTED", "只有任务可以设置 start 开始日期。");
+            }
+            patch.start = input.start === null || input.start === "" ? null : requireISO(input.start, "start");
+            touched = true;
+        }
+        if (has(input, "dependsOn")) {
+            if (data.kind !== "task") {
+                throw new OpenApiError("UNSUPPORTED", "只有任务可以设置 dependsOn 前置任务。");
+            }
+            const desired = parseDependencyIds(input.dependsOn);
+            const result = validateTaskDependencies(rows, row.id, desired);
+            if (result.rejected.length > 0) {
+                const first = result.rejected[0];
+                throw new OpenApiError("VALIDATION", `dependsOn 中的 ${first.id} ${dependencyRejectText(first.reason)}。`);
+            }
+            patch.dependsOn = result.ids;
+            touched = true;
+        }
         if (has(input, "remindTime")) {
             if (data.kind !== "task") {
                 throw new OpenApiError("UNSUPPORTED", "只有任务可以设置提醒时间。");
@@ -1022,7 +1108,7 @@ export const executeOpenAction = async (
             touched = true;
         }
         if (!touched) {
-            throw new OpenApiError("VALIDATION", "update 至少需要提供一个可修改字段：title/due/priority/estimate/tags/projectId/subtasks/repeat/quantity/status。");
+            throw new OpenApiError("VALIDATION", "update 至少需要提供一个可修改字段：title/due/start/dependsOn/priority/estimate/tags/projectId/subtasks/repeat/quantity/status。");
         }
         let next = applyPatch(data, patch, today);
         if (next.title.trim() === "") {

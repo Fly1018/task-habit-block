@@ -8,6 +8,7 @@ import {
     isCountBasedRule,
     isPausedOn,
     normalizeData,
+    normalizeDependencyIds,
     normalizeEstimate,
     normalizeQuantity,
     normalizeRemindTime,
@@ -491,6 +492,8 @@ export interface DataPatch {
     pomodoroPlan?: number | null;
     pomodoroFocusMinutes?: number | null;
     projectId?: string | null;
+    start?: string | null;
+    dependsOn?: string[] | null;
 }
 
 /** 编辑器保存：按补丁更新字段，并处理「重复 ↔ 不重复」的切换；有变化时记一条日志。 */
@@ -567,6 +570,21 @@ export const applyPatch = (data: ThData, patch: DataPatch, today: ISODate): ThDa
             next.projectId = projectId;
         } else {
             delete next.projectId;
+        }
+    }
+    if (patch.start !== undefined && next.kind === "task") {
+        if (patch.start && isValidISO(patch.start)) {
+            next.start = patch.start;
+        } else {
+            delete next.start;
+        }
+    }
+    if (patch.dependsOn !== undefined && next.kind === "task") {
+        const dependsOn = normalizeDependencyIds(patch.dependsOn);
+        if (dependsOn.length > 0) {
+            next.dependsOn = dependsOn;
+        } else {
+            delete next.dependsOn;
         }
     }
     if (patch.repeat !== undefined) {

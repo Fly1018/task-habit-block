@@ -18,6 +18,7 @@ export const TASK_VIEW_ICONS: Record<TaskViewMode, string> = {
     matrix: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>',
     calendar: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.3 1.8v2.6M10.7 1.8v2.6"/></svg>',
     timeline: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4 2v12"/><circle cx="4" cy="4.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="4" cy="11.8" r="1.4" fill="currentColor" stroke="none"/><path d="M6.8 4.2h6M6.8 8h4.5M6.8 11.8h5.5"/></svg>',
+    gantt: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2" y="3.2" width="6.4" height="2.4" rx="1" fill="currentColor" stroke="none"/><rect x="5.6" y="7" width="6.4" height="2.4" rx="1" fill="currentColor" stroke="none"/><rect x="8.2" y="10.8" width="5.4" height="2.4" rx="1" fill="currentColor" stroke="none"/><path d="M2 1.8v12.4" opacity="0.5"/></svg>',
     table: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.6"/><path d="M2 6h12M2 9.5h12M6.2 6v7.5"/></svg>',
     week: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6"/><path d="M6 2.8v10.4M10 2.8v10.4M1.8 6.2h12.4"/></svg>',
 };
@@ -28,6 +29,7 @@ export const TASK_VIEW_LABELS: Record<TaskViewMode, [string, string]> = {
     matrix: ["taskViewMatrix", "四象限"],
     calendar: ["taskViewCalendar", "日历"],
     timeline: ["taskViewTimeline", "时间线"],
+    gantt: ["taskViewGantt", "甘特图"],
     table: ["taskViewTable", "表格"],
     week: ["taskViewWeek", "周视图"],
 };
