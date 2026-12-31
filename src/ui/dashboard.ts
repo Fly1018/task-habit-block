@@ -32,7 +32,6 @@ import {
     normalizeProjectColor,
     normalizeProjectStatus,
     normalizeProjects,
-    PROJECT_COLORS,
     projectStats,
     taskProject,
     type ProjectMilestone,
@@ -135,13 +134,13 @@ import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
 import KanbanView from "./svelte/KanbanView.svelte";
 import MatrixView from "./svelte/MatrixView.svelte";
-import ProjectCard from "./svelte/ProjectCard.svelte";
+import ProjectsView from "./svelte/ProjectsView.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
-import {buildProjectCardView, linkedProjectTasks} from "./svelte/projectModels";
+import {buildProjectCardView, buildProjectsView, linkedProjectTasks, type ProjectCardView} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
@@ -2105,34 +2104,6 @@ export class DashboardView {
                 void this.deleteProject(projectId);
                 return;
             }
-            case "project-color": {
-                const editor = target.closest<HTMLElement>("[data-project-editor]");
-                if (editor) {
-                    const color = normalizeProjectColor(target.dataset.color);
-                    const input = editor.querySelector<HTMLInputElement>('[data-project-field="color"]');
-                    if (input) {
-                        input.value = color;
-                    }
-                    editor.querySelectorAll<HTMLElement>('[data-action="project-color"]').forEach((node) => {
-                        node.classList.toggle("is-active", node === target);
-                        node.setAttribute("aria-pressed", node === target ? "true" : "false");
-                    });
-                }
-                return;
-            }
-            case "project-ms-add": {
-                const editor = target.closest<HTMLElement>("[data-project-editor]");
-                const list = editor?.querySelector<HTMLElement>("[data-project-ms-list]");
-                if (list) {
-                    list.append(this.makeMilestoneRow());
-                    list.lastElementChild?.querySelector<HTMLInputElement>("[data-ms-title]")?.focus();
-                }
-                return;
-            }
-            case "project-ms-remove": {
-                target.closest<HTMLElement>("[data-project-ms-row]")?.remove();
-                return;
-            }
             case "project-expand": {
                 const projectId = target.dataset.projectId ?? "";
                 if (projectId) {
@@ -3232,7 +3203,7 @@ export class DashboardView {
         } else if (this.tab === "today") {
             this.listEl.append(buildToday(this.extHost()));
         } else if (this.tab === "project") {
-            this.listEl.append(this.buildProjects(settings.projects));
+            this.appendProjects(this.listEl, settings.projects);
         } else if (this.tab === "insights") {
             this.listEl.append(buildInsights(this.extHost()));
         } else if (this.tab === "ai") {
@@ -3429,179 +3400,7 @@ export class DashboardView {
         return {text: fmt(t("projectRemainDays", "剩余 {n} 天"), {n: days}), tone: "normal"};
     }
 
-    private makeMilestoneRow(milestone?: ProjectMilestone): HTMLElement {
-        const t = this.t;
-        const row = el("div", "thb-project-ms-row");
-        row.dataset.projectMsRow = "1";
-        row.dataset.milestoneId = milestone?.id ?? `ms_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.className = "thb-project-ms-row__check";
-        checkbox.dataset.msDone = "1";
-        checkbox.checked = Boolean(milestone?.done);
-        checkbox.title = t("projectMilestoneDone", "里程碑已完成");
-        const title = document.createElement("input");
-        title.type = "text";
-        title.className = "b3-text-field thb-project-ms-row__title";
-        title.dataset.msTitle = "1";
-        title.maxLength = 80;
-        title.value = milestone?.title ?? "";
-        title.placeholder = t("projectMilestonePlaceholder", "里程碑名称，如：完成初稿");
-        const due = document.createElement("input");
-        due.type = "date";
-        due.className = "b3-text-field thb-project-ms-row__due";
-        due.dataset.msDue = "1";
-        due.value = milestone?.due ?? "";
-        due.title = t("projectMilestoneDue", "里程碑截止日期");
-        const remove = el("button", "thb-project-ms-row__remove", "×");
-        remove.type = "button";
-        remove.dataset.action = "project-ms-remove";
-        remove.title = t("delete", "删除");
-        remove.setAttribute("aria-label", t("delete", "删除"));
-        row.append(checkbox, title, due, remove);
-        return row;
-    }
-
-    private buildProjectEditor(project: ThProject | undefined): HTMLElement {
-        const t = this.t;
-        const today = todayISO();
-        const isNew = !project;
-        const settings = this.deps.getSettings();
-        const draft = project ?? createProject(
-            {
-                title: "",
-                color: PROJECT_COLORS[(settings.projects.length || 0) % PROJECT_COLORS.length],
-            },
-            today,
-            this.projectNewId || createProject({title: ""}, today).id,
-        );
-        const editor = el("section", "thb-project-editor");
-        editor.dataset.projectEditor = "1";
-
-        const head = el("div", "thb-project-editor__head");
-        const headText = el("div", "thb-project-editor__heading");
-        headText.append(
-            el("div", "thb-project-editor__eyebrow", isNew ? t("projectNewEyebrow", "NEW PROJECT") : t("projectEditEyebrow", "EDIT PROJECT")),
-            el("h3", "thb-project-editor__title", isNew ? t("projectNewTitle", "新建项目") : t("projectEditTitle", "编辑项目")),
-        );
-        const close = el("button", "thb-project-editor__close", "×");
-        close.type = "button";
-        close.dataset.action = "project-cancel-edit";
-        close.title = t("cancel", "取消");
-        close.setAttribute("aria-label", t("cancel", "取消"));
-        head.append(headText, close);
-        editor.append(head);
-
-        const grid = el("div", "thb-project-editor__grid");
-
-        const titleField = el("label", "thb-project-field thb-project-field--wide");
-        titleField.append(el("span", "thb-project-field__label", t("projectNameLabel", "项目名称")));
-        const titleInput = document.createElement("input");
-        titleInput.type = "text";
-        titleInput.className = "b3-text-field thb-project-field__input";
-        titleInput.dataset.projectField = "title";
-        titleInput.maxLength = 80;
-        titleInput.placeholder = t("projectNamePlaceholder", "例如：官网改版、年度体检、季度汇报");
-        titleInput.value = draft.title;
-        titleInput.autocomplete = "off";
-        titleField.append(titleInput);
-        grid.append(titleField);
-
-        const dueField = el("label", "thb-project-field");
-        dueField.append(el("span", "thb-project-field__label", t("projectDueLabel", "项目截止日期")));
-        const dueInput = document.createElement("input");
-        dueInput.type = "date";
-        dueInput.className = "b3-text-field thb-project-field__input";
-        dueInput.dataset.projectField = "due";
-        dueInput.value = draft.due ?? "";
-        dueField.append(dueInput);
-        grid.append(dueField);
-
-        const statusField = el("label", "thb-project-field");
-        statusField.append(el("span", "thb-project-field__label", t("projectStatusLabel", "项目状态")));
-        const statusSelect = document.createElement("select");
-        statusSelect.className = "b3-select thb-project-field__input";
-        statusSelect.dataset.projectField = "status";
-        for (const status of ["active", "paused", "done"] as ProjectStatus[]) {
-            const option = el("option", "", this.projectStatusText(status));
-            option.value = status;
-            statusSelect.append(option);
-        }
-        statusSelect.value = draft.status;
-        statusField.append(statusSelect);
-        grid.append(statusField);
-
-        const colorField = el("div", "thb-project-field thb-project-field--wide");
-        colorField.append(el("span", "thb-project-field__label", t("projectColorLabel", "项目颜色")));
-        const colorRow = el("div", "thb-project-colors");
-        const colorInput = document.createElement("input");
-        colorInput.type = "hidden";
-        colorInput.dataset.projectField = "color";
-        colorInput.value = draft.color;
-        for (const color of PROJECT_COLORS) {
-            const swatch = el("button", `thb-project-swatch is-color-${color}${draft.color === color ? " is-active" : ""}`);
-            swatch.type = "button";
-            swatch.dataset.action = "project-color";
-            swatch.dataset.color = color;
-            swatch.setAttribute("aria-pressed", draft.color === color ? "true" : "false");
-            swatch.title = t(`projectColor_${color}`, color);
-            swatch.setAttribute("aria-label", t(`projectColor_${color}`, color));
-            colorRow.append(swatch);
-        }
-        colorField.append(colorRow, colorInput);
-        grid.append(colorField);
-
-        const descField = el("label", "thb-project-field thb-project-field--wide");
-        descField.append(el("span", "thb-project-field__label", t("projectDescLabel", "项目说明")));
-        const descInput = document.createElement("textarea");
-        descInput.className = "b3-text-field thb-project-field__textarea";
-        descInput.dataset.projectField = "description";
-        descInput.rows = 2;
-        descInput.maxLength = 500;
-        descInput.placeholder = t("projectDescPlaceholder", "一句话说明项目目标或范围（可选）");
-        descInput.value = draft.description ?? "";
-        descField.append(descInput);
-        grid.append(descField);
-
-        editor.append(grid);
-
-        const msSection = el("div", "thb-project-editor__ms");
-        const msHead = el("div", "thb-project-ms-head");
-        const msTitle = el("div", "thb-project-ms-head__title");
-        msTitle.append(
-            el("span", "thb-project-field__label", t("projectMilestonesLabel", "里程碑")),
-            el("span", "thb-project-ms-head__hint", t("projectMilestonesHint", "把项目拆成几个关键节点，可选日期")),
-        );
-        const msAdd = el("button", "thb-project-ms-add", `＋ ${t("projectMilestoneAdd", "添加里程碑")}`);
-        msAdd.type = "button";
-        msAdd.dataset.action = "project-ms-add";
-        msHead.append(msTitle, msAdd);
-        msSection.append(msHead);
-        const msList = el("div", "thb-project-ms-list");
-        msList.dataset.projectMsList = "1";
-        if (draft.milestones.length > 0) {
-            for (const milestone of draft.milestones) {
-                msList.append(this.makeMilestoneRow(milestone));
-            }
-        } else if (isNew) {
-            msList.append(this.makeMilestoneRow());
-        }
-        msSection.append(msList);
-        editor.append(msSection);
-
-        const actions = el("div", "thb-project-editor__actions");
-        const cancel = el("button", "thb-project-btn", t("cancel", "取消"));
-        cancel.type = "button";
-        cancel.dataset.action = "project-cancel-edit";
-        const save = el("button", "thb-project-btn thb-project-btn--primary", `✓ ${t("projectSave", "保存项目")}`);
-        save.type = "button";
-        save.dataset.action = "project-save";
-        actions.append(cancel, save);
-        editor.append(actions);
-        return editor;
-    }
-
-    private appendProjectCard(parent: HTMLElement, project: ThProject, today: ISODate, inbox = false): void {
+    private projectCardView(project: ThProject, today: ISODate, inbox = false): ProjectCardView {
         const statsRows = inbox
             ? this.rows.map((row) => (row.data.kind === "task" && !row.data.projectId
                 ? {id: row.id, data: {...row.data, projectId: project.id}}
@@ -3609,7 +3408,7 @@ export class DashboardView {
             : this.rows;
         const stats = projectStats(project.id, statsRows, today);
         const openTasks = linkedProjectTasks(this.rows, project.id, inbox, today, isTaskPending);
-        const view = buildProjectCardView({
+        return buildProjectCardView({
             project,
             today,
             inbox,
@@ -3620,14 +3419,6 @@ export class DashboardView {
             busyIds: Array.from(this.busy),
             t: this.t,
         });
-        const instance = mount(ProjectCard, {
-            target: parent,
-            props: {
-                view,
-                onOpenDetail: (projectId: string) => this.openProjectDetail(projectId),
-            },
-        });
-        this.rowInstances.push(instance);
     }
 
     private openProjectDetail(projectId: string): void {
@@ -4050,10 +3841,9 @@ export class DashboardView {
         return detail;
     }
 
-    private buildProjects(projects: ThProject[]): HTMLElement {
+    private appendProjects(parent: HTMLElement, projects: ThProject[]): void {
         const t = this.t;
         const today = todayISO();
-        const wrap = el("div", "thb-projects");
         const inboxProject: ThProject = {
             id: INBOX_PROJECT_ID,
             title: t("inboxProjectTitle", "收件箱"),
@@ -4068,56 +3858,41 @@ export class DashboardView {
                 ? inboxProject
                 : projects.find((item) => item.id === this.projectDetailId);
             if (detailProject) {
+                const wrap = el("div", "thb-projects");
                 wrap.append(this.buildProjectDetail(detailProject, today, isInbox));
-                return wrap;
+                parent.append(wrap);
+                return;
             }
             this.projectDetailId = null;
-        }
-        const hero = el("div", "thb-projects__hero");
-        const heroText = el("div", "thb-projects__hero-text");
-        heroText.append(
-            el("div", "thb-projects__eyebrow", t("projectsEyebrow", "PROJECTS · 项目化管理")),
-            el("h3", "thb-projects__title", t("projectsHeroTitle", "把目标拆成项目，一步步推进")),
-            el("p", "thb-projects__sub", t("projectsHeroSub", "项目就是父任务，任务归入项目后自动成为子任务；用进度、里程碑与截止日期看清全局，同样支持番茄钟、子任务与提醒。")),
-        );
-        const newBtn = el("button", "thb-project-btn thb-project-btn--primary thb-projects__new", `＋ ${t("projectNew", "新建项目")}`);
-        newBtn.type = "button";
-        newBtn.dataset.action = "project-new";
-        hero.append(heroText, newBtn);
-        wrap.append(hero);
-
-        const editing = this.projectEditorId
-            ? projects.find((item) => item.id === this.projectEditorId)
-            : undefined;
-        if (this.projectEditorId) {
-            wrap.append(this.buildProjectEditor(editing));
         }
 
         const order: Record<ProjectStatus, number> = {active: 0, paused: 1, done: 2};
         const sorted = [...projects].sort((a, b) => order[a.status] - order[b.status]
             || (a.due || "9999-12-31").localeCompare(b.due || "9999-12-31")
             || a.createdAt.localeCompare(b.createdAt));
-        const grid = el("div", "thb-projects__grid");
-        this.appendProjectCard(grid, inboxProject, today, true);
-        for (const project of sorted) {
-            this.appendProjectCard(grid, project, today);
-        }
-        wrap.append(grid);
-
-        if (projects.length === 0) {
-            const empty = el("div", "thb-projects__empty");
-            empty.append(
-                el("div", "thb-projects__empty-icon", "📁"),
-                el("h4", "thb-projects__empty-title", t("projectsEmptyTitle", "还没有项目")),
-                el("p", "thb-projects__empty-sub", t("projectsEmptySub", "新建一个项目，把相关任务归进来，就能看到整体进度、逾期风险和里程碑。")),
-            );
-            const start = el("button", "thb-project-btn thb-project-btn--primary", `＋ ${t("projectNew", "新建项目")}`);
-            start.type = "button";
-            start.dataset.action = "project-new";
-            empty.append(start);
-            wrap.append(empty);
-        }
-        return wrap;
+        const cards = [
+            this.projectCardView(inboxProject, today, true),
+            ...sorted.map((project) => this.projectCardView(project, today)),
+        ];
+        const editing = this.projectEditorId
+            ? projects.find((item) => item.id === this.projectEditorId)
+            : undefined;
+        const view = buildProjectsView({
+            projectsCount: projects.length,
+            cards,
+            editorProject: editing,
+            hasEditor: Boolean(this.projectEditorId),
+            newId: this.projectNewId,
+            t,
+        });
+        const instance = mount(ProjectsView, {
+            target: parent,
+            props: {
+                view,
+                onOpenDetail: (projectId: string) => this.openProjectDetail(projectId),
+            },
+        });
+        this.rowInstances.push(instance);
     }
 
     private openProjectEditor(projectId: string | null): void {

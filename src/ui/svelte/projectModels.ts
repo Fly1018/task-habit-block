@@ -1,5 +1,11 @@
-import type {ISODate} from "../../core/date";
-import {milestoneProgress, type ThProject, type ProjectStatus} from "../../core/projects";
+import {diffDays, todayISO, type ISODate} from "../../core/date";
+import {
+    createProject,
+    milestoneProgress,
+    PROJECT_COLORS,
+    type ProjectStatus,
+    type ThProject,
+} from "../../core/projects";
 import {dueText, fmt, minutesText, priorityText, shortDate, type TFunc} from "../labels";
 import type {BadgeView, RowLike} from "./rowModels";
 
@@ -88,7 +94,7 @@ export function projectDueInfo(project: ThProject, today: ISODate, t: TFunc): {t
     if (project.status === "done") {
         return {text: `${t("projectDeadline", "截止")} ${shortDate(project.due)}`, tone: "done"};
     }
-    const days = Math.round((Date.parse(`${project.due}T00:00:00`) - Date.parse(`${today}T00:00:00`)) / 86400000);
+    const days = diffDays(project.due, today);
     if (days < 0) {
         return {text: fmt(t("projectOverdueDays", "已逾期 {n} 天"), {n: -days}), tone: "overdue"};
     }
@@ -297,4 +303,157 @@ export function linkedProjectTasks(
         .sort((a, b) => (a.data.due || "9999-12-31").localeCompare(b.data.due || "9999-12-31")
             || (b.data.priority ?? 0) - (a.data.priority ?? 0)
             || a.data.title.localeCompare(b.data.title));
+}
+
+
+export function newMilestoneId(): string {
+    return `ms_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export interface ProjectEditorMilestoneView {
+    id: string;
+    title: string;
+    due: string;
+    done: boolean;
+}
+
+export interface ProjectEditorStatusOptionView {
+    value: ProjectStatus;
+    label: string;
+    active: boolean;
+}
+
+export interface ProjectEditorColorView {
+    value: string;
+    className: string;
+    active: boolean;
+    label: string;
+}
+
+export interface ProjectEditorViewModel {
+    isNew: boolean;
+    eyebrow: string;
+    title: string;
+    closeTitle: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    nameValue: string;
+    dueLabel: string;
+    dueValue: string;
+    statusLabel: string;
+    statusValue: ProjectStatus;
+    statusOptions: ProjectEditorStatusOptionView[];
+    colorLabel: string;
+    colorValue: string;
+    colors: ProjectEditorColorView[];
+    descLabel: string;
+    descPlaceholder: string;
+    descValue: string;
+    milestonesLabel: string;
+    milestonesHint: string;
+    milestoneAddLabel: string;
+    milestones: ProjectEditorMilestoneView[];
+    milestoneDoneTitle: string;
+    milestonePlaceholder: string;
+    milestoneDueTitle: string;
+    milestoneRemoveTitle: string;
+    cancelLabel: string;
+    saveLabel: string;
+}
+
+export function buildProjectEditorView(
+    project: ThProject | undefined,
+    newId: string,
+    projectCount: number,
+    t: TFunc,
+): ProjectEditorViewModel {
+    const today = todayISO();
+    const isNew = !project;
+    const draft = project ?? createProject(
+        {
+            title: "",
+            color: PROJECT_COLORS[(projectCount || 0) % PROJECT_COLORS.length],
+        },
+        today,
+        newId || createProject({title: ""}, today).id,
+    );
+    const statuses: ProjectStatus[] = ["active", "paused", "done"];
+    const milestones: ProjectEditorMilestoneView[] = draft.milestones.length > 0
+        ? draft.milestones.map((item) => ({id: item.id, title: item.title, due: item.due ?? "", done: Boolean(item.done)}))
+        : (isNew ? [{id: newMilestoneId(), title: "", due: "", done: false}] : []);
+    return {
+        isNew,
+        eyebrow: isNew ? t("projectNewEyebrow", "NEW PROJECT") : t("projectEditEyebrow", "EDIT PROJECT"),
+        title: isNew ? t("projectNewTitle", "新建项目") : t("projectEditTitle", "编辑项目"),
+        closeTitle: t("cancel", "取消"),
+        nameLabel: t("projectNameLabel", "项目名称"),
+        namePlaceholder: t("projectNamePlaceholder", "例如：官网改版、年度体检、季度汇报"),
+        nameValue: draft.title,
+        dueLabel: t("projectDueLabel", "项目截止日期"),
+        dueValue: draft.due ?? "",
+        statusLabel: t("projectStatusLabel", "项目状态"),
+        statusValue: draft.status,
+        statusOptions: statuses.map((value) => ({
+            value,
+            label: projectStatusText(value, t),
+            active: draft.status === value,
+        })),
+        colorLabel: t("projectColorLabel", "项目颜色"),
+        colorValue: draft.color,
+        colors: PROJECT_COLORS.map((color) => ({
+            value: color,
+            className: `thb-project-swatch is-color-${color}${draft.color === color ? " is-active" : ""}`,
+            active: draft.color === color,
+            label: t(`projectColor_${color}`, color),
+        })),
+        descLabel: t("projectDescLabel", "项目说明"),
+        descPlaceholder: t("projectDescPlaceholder", "一句话说明项目目标或范围（可选）"),
+        descValue: draft.description ?? "",
+        milestonesLabel: t("projectMilestonesLabel", "里程碑"),
+        milestonesHint: t("projectMilestonesHint", "把项目拆成几个关键节点，可选日期"),
+        milestoneAddLabel: `＋ ${t("projectMilestoneAdd", "添加里程碑")}`,
+        milestones,
+        milestoneDoneTitle: t("projectMilestoneDone", "里程碑已完成"),
+        milestonePlaceholder: t("projectMilestonePlaceholder", "里程碑名称，如：完成初稿"),
+        milestoneDueTitle: t("projectMilestoneDue", "里程碑截止日期"),
+        milestoneRemoveTitle: t("delete", "删除"),
+        cancelLabel: t("cancel", "取消"),
+        saveLabel: `✓ ${t("projectSave", "保存项目")}`,
+    };
+}
+
+export interface ProjectsViewModel {
+    heroEyebrow: string;
+    heroTitle: string;
+    heroSub: string;
+    newLabel: string;
+    editor: ProjectEditorViewModel | null;
+    cards: ProjectCardView[];
+    showEmpty: boolean;
+    emptyIcon: string;
+    emptyTitle: string;
+    emptySub: string;
+}
+
+export function buildProjectsView(input: {
+    projectsCount: number;
+    cards: ProjectCardView[];
+    editorProject: ThProject | undefined;
+    hasEditor: boolean;
+    newId: string;
+    t: TFunc;
+}): ProjectsViewModel {
+    const {projectsCount, cards, editorProject, hasEditor, newId, t} = input;
+    return {
+        heroEyebrow: t("projectsEyebrow", "PROJECTS · 项目化管理"),
+        heroTitle: t("projectsHeroTitle", "把目标拆成项目，一步步推进"),
+        heroSub: t("projectsHeroSub", "项目就是父任务，任务归入项目后自动成为子任务；用进度、里程碑与截止日期看清全局，同样支持番茄钟、子任务与提醒。"),
+        newLabel: `＋ ${t("projectNew", "新建项目")}`,
+        editor: hasEditor ? buildProjectEditorView(editorProject, newId, projectsCount, t) : null,
+        cards,
+        showEmpty: projectsCount === 0,
+        emptyIcon: "📁",
+        emptyTitle: t("projectsEmptyTitle", "还没有项目"),
+        emptySub: t("projectsEmptySub", "新建一个项目，把相关任务归进来，就能看到整体进度、逾期风险和里程碑。"),
+    };
 }
