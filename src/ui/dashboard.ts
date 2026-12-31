@@ -106,7 +106,6 @@ import {
     type IcsUiState,
     type OpenApiUiState,
 } from "./dashboardExt";
-import {ICON_REFRESH, iconSpan} from "./icons";
 import BulkBar from "./svelte/BulkBar.svelte";
 import CalendarView from "./svelte/CalendarView.svelte";
 import DashboardFilters from "./svelte/DashboardFilters.svelte";
@@ -131,6 +130,7 @@ import QuickAdd from "./svelte/QuickAdd.svelte";
 import TodayView from "./svelte/TodayView.svelte";
 import InsightsView from "./svelte/InsightsView.svelte";
 import {buildPomodoroStudioView} from "./svelte/pomodoroStudioModels";
+import EmbedHeader from "./svelte/EmbedHeader.svelte";
 import {buildInsightsViewModel, type ReportDraftInput} from "./svelte/insightsModels";
 import {buildTodayViewModel} from "./svelte/todayModels";
 import {buildAiViewModel} from "./svelte/aiModels";
@@ -399,7 +399,7 @@ export class DashboardView {
     private calendarScrollTop = 0;
     private calendarScrollPending: "auto" | "top" | null = null;
     private draggingTaskId: string | null = null;
-    private statusGroup: HTMLElement | null = null;
+    private embedHeaderInstance: Record<string, any> | null = null;
     private listEl: HTMLElement | null = null;
 
     constructor(container: HTMLElement, deps: DashboardDeps, embed?: DashboardEmbedOptions) {
@@ -1006,44 +1006,32 @@ export class DashboardView {
         this.container.classList.add("thb-dash", "thb-embed");
 
         const {signal} = this.controller;
-        const head = el("header", "thb-embed__head");
-        const heading = el("div", "thb-embed__heading");
-        const icon = el("span", "thb-embed__icon");
-        icon.innerHTML = TASK_VIEW_ICONS[this.taskView];
-        icon.setAttribute("aria-hidden", "true");
-        heading.append(icon, el("span", "thb-embed__title", t("taskViewBlockTitle", "任务视图")));
-
-        this.statusGroup = el("div", "thb-dash__seg thb-embed__seg");
-        for (const status of ["open", "all", "done", "cancelled"] as StatusFilter[]) {
-            const button = el("button", "thb-dash__seg-btn");
-            button.type = "button";
-            button.dataset.role = "status";
-            button.dataset.status = status;
-            button.textContent = status === "open"
-                ? t("filterOpen", "未完成")
-                : status === "all"
-                    ? t("filterAll", "全部")
-                    : status === "done"
-                        ? t("filterDone", "已完成")
-                        : t("filterCancelled", "已取消");
-            this.statusGroup.append(button);
-        }
-
-        const actions = el("div", "thb-embed__actions");
-        const refreshButton = el("button", "thb-embed__iconbtn");
-        refreshButton.type = "button";
-        refreshButton.dataset.role = "refresh";
-        refreshButton.title = t("refresh", "刷新");
-        refreshButton.setAttribute("aria-label", t("refresh", "刷新"));
-        refreshButton.append(iconSpan(ICON_REFRESH));
-        const quickAddButton = el("button", "thb-dash__quick-add thb-embed__quick-add");
-        quickAddButton.type = "button";
-        quickAddButton.dataset.action = "quick-open";
-        quickAddButton.dataset.kind = "task";
-        quickAddButton.append(document.createTextNode(`＋ ${t("quickAddTitle", "快速新增")}`));
-        actions.append(refreshButton, quickAddButton);
-        head.append(heading, this.statusGroup, actions);
-        this.container.append(head);
+        const statuses: {value: StatusFilter; label: string}[] = [
+            {value: "open", label: t("filterOpen", "未完成")},
+            {value: "all", label: t("filterAll", "全部")},
+            {value: "done", label: t("filterDone", "已完成")},
+            {value: "cancelled", label: t("filterCancelled", "已取消")},
+        ];
+        this.embedHeaderInstance = mount(EmbedHeader, {
+            target: this.container,
+            props: {
+                t,
+                iconSvg: TASK_VIEW_ICONS[this.taskView],
+                status: this.filters.status,
+                statuses,
+                quickAddLabel: `＋ ${t("quickAddTitle", "快速新增")}`,
+                refreshLabel: t("refresh", "刷新"),
+                onStatusChange: (status: string) => {
+                    this.filters.status = status === "all" || status === "done" || status === "cancelled"
+                        ? status as StatusFilter
+                        : "open";
+                    this.render();
+                },
+                onRefresh: () => {
+                    void this.refresh(true);
+                },
+            },
+        });
 
         this.viewBarEl = el("div", "thb-viewbar thb-embed__viewbar");
         this.container.append(this.viewBarEl);
@@ -1069,21 +1057,6 @@ export class DashboardView {
             this.viewSettingsOpen = false;
             this.sortMenuOpen = false;
             this.render();
-        }, {signal});
-        this.statusGroup.addEventListener("click", (event) => {
-            const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-status]");
-            if (!target) {
-                return;
-            }
-            this.filters.status = target.dataset.status === "all"
-                || target.dataset.status === "done"
-                || target.dataset.status === "cancelled"
-                ? target.dataset.status as StatusFilter
-                : "open";
-            this.render();
-        }, {signal});
-        refreshButton.addEventListener("click", () => {
-            void this.refresh(true);
         }, {signal});
     }
 
@@ -2105,6 +2078,10 @@ export class DashboardView {
             void unmount(this.quickAddInstance as any);
             this.quickAddInstance = null;
         }
+        if (this.embedHeaderInstance) {
+            void unmount(this.embedHeaderInstance);
+            this.embedHeaderInstance = null;
+        }
         this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
     }
@@ -2423,14 +2400,11 @@ export class DashboardView {
 
     private renderEmbedded(): void {
         this.ensureTaskViewEnabled();
-        if (!this.viewBarEl || !this.listEl || !this.statusGroup) {
+        if (!this.viewBarEl || !this.listEl) {
             return;
         }
-        const icon = this.container.querySelector<HTMLElement>(".thb-embed__icon");
         this.container.dataset.density = normalizeTaskDensity(this.deps.getSettings().taskDensity);
-        if (icon) {
-            icon.innerHTML = TASK_VIEW_ICONS[this.taskView];
-        }
+        this.embedHeaderInstance?.update?.(this.filters.status, TASK_VIEW_ICONS[this.taskView]);
         if (this.taskView === "calendar") {
             const existingCal = this.listEl.querySelector<HTMLElement>(".thb-cal");
             if (existingCal) {
@@ -2440,9 +2414,6 @@ export class DashboardView {
             }
         }
         this.renderViewBar();
-        this.statusGroup.querySelectorAll<HTMLElement>("[data-status]").forEach((button) => {
-            button.classList.toggle("is-active", button.dataset.status === this.filters.status);
-        });
         const tasks = this.taskRows();
         this.clearRowInstances();
         this.listEl.replaceChildren();
