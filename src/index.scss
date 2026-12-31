@@ -15889,6 +15889,72 @@ button.thb-wk__habit:hover {
     grid-column: 1 / -1;
 }
 
+.thb-feishu-extra {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.thb-feishu-chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border: 1px solid var(--thb-line);
+    border-radius: 999px;
+    background: var(--thb-bg);
+    color: var(--thb-text-2);
+    font-size: 12.5px;
+    line-height: 1.2;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.thb-feishu-chip input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.thb-feishu-chip.is-active {
+    border-color: var(--thb-accent);
+    background: color-mix(in srgb, var(--thb-accent) 12%, transparent);
+    color: var(--thb-accent);
+    font-weight: 600;
+}
+
+.thb-feishu-chip:focus-within {
+    outline: 2px solid color-mix(in srgb, var(--thb-accent) 35%, transparent);
+    outline-offset: 1px;
+}
+
+.thb-backup-card {
+    margin-top: 14px;
+}
+
+.thb-backup-status.is-configured .thb-settings-status__dot {
+    background: #22c55e;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+}
+
+.thb-backup-actions {
+    flex-wrap: wrap;
+}
+
+.thb-backup-actions .thb-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.thb-backup-actions .thb-bot-test-status.is-ok {
+    color: #22c55e;
+}
+
+.thb-backup-actions .thb-bot-test-status.is-error {
+    color: #ef4444;
+}
+
 .thb-feishu-summary.is-configured .thb-settings-status__dot {
     background: #22c55e;
     box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);

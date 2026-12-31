@@ -10,10 +10,13 @@ interface Props {
     docs: DocOption[];
     docsLoaded: boolean;
     selectedDocId: string;
+    backupAutoEnabled: boolean;
+    backupLastAt: number;
+    backupCount: number;
     t: TFunc;
 }
 
-let {noDoc, mode, docSearch, loadingDocs, docs, docsLoaded, selectedDocId, t}: Props = $props();
+let {noDoc, mode, docSearch, loadingDocs, docs, docsLoaded, selectedDocId, backupAutoEnabled, backupLastAt, backupCount, t}: Props = $props();
 
 const modes = $derived<[string, string][]>([
     ["inbox", t("quickAddTargetInbox", "收件箱")],
@@ -38,6 +41,16 @@ const statusText = $derived.by(() => {
         return t("quickAddNoDocs", "还没有可选文档");
     }
     return t("quickAddDocSearchHint", "输入关键词搜索文档");
+});
+
+const backupStatusText = $derived.by(() => {
+    if (backupCount === 0 || backupLastAt <= 0) {
+        return t("backupStatusNone", "还没有本地备份");
+    }
+    const date = new Date(backupLastAt);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    const time = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return fmt(t("backupStatusReady", "已保留 {count} 份备份 · 最近 {time}"), {count: backupCount, time});
 });
 </script>
 
@@ -108,6 +121,39 @@ const statusText = $derived.by(() => {
 
         <div class="thb-settings-hint">
             {t("settingsMiscHint", "杂项配置会自动保存；关闭“不写入文档”后，快速新增会按所选位置写入文档。")}
+        </div>
+    </section>
+
+    <section class="thb-settings-card thb-backup-card">
+        <div class="thb-settings-card__head">
+            <div class="thb-settings-card__title">🗄️ {t("backupTitle", "数据备份")}</div>
+            <div class="thb-settings-card__desc">{t("backupDesc", "备份插件设置与本地任务/习惯；文档里的任务卡片随思源文档一起备份")}</div>
+        </div>
+
+        <label class="thb-settings-switch">
+            <input type="checkbox" data-backup-field="autoEnabled" checked={backupAutoEnabled} />
+            <span class="thb-settings-switch__copy">
+                <span class="thb-settings-switch__label">{t("backupAutoLabel", "每天自动备份")}</span>
+                <span class="thb-settings-switch__desc">{t("backupAutoHint", "每天首次打开思源时自动在本地保存一份快照，最多保留最近 7 份")}</span>
+            </span>
+        </label>
+
+        <div class={`thb-settings-status thb-backup-status${backupCount > 0 ? " is-configured" : ""}`}>
+            <span class="thb-settings-status__dot"></span>
+            <span data-role="backup-status">{backupStatusText}</span>
+        </div>
+
+        <div class="thb-settings-card__actions thb-backup-actions">
+            <button class="thb-btn thb-btn--soft" type="button" data-action="backup-now">💾 {t("backupNow", "立即备份")}</button>
+            <button class="thb-btn thb-btn--soft" type="button" data-action="backup-export">⬇️ {t("backupExport", "导出备份")}</button>
+            <button class="thb-btn thb-btn--soft" type="button" data-action="backup-import">⬆️ {t("backupImport", "导入备份")}</button>
+            <button class="thb-btn thb-btn--soft" type="button" data-action="backup-restore" disabled={backupCount === 0}>↩️ {t("backupRestore", "恢复最近备份")}</button>
+            <input type="file" data-role="backup-file" accept=".json,application/json" hidden />
+            <span class="thb-bot-test-status" data-role="backup-action-status"></span>
+        </div>
+
+        <div class="thb-settings-hint">
+            {t("backupContainHint", "备份文件包含飞书 App Secret 等本机配置，请妥善保管；导入备份后会重置飞书同步记录，并按导入时的配置重新同步到飞书。")}
         </div>
     </section>
 </div>

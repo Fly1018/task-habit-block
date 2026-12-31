@@ -7,6 +7,7 @@ export interface FeishuFormValues {
     appSecret: string;
     reminderTime: string;
     leadMinutes: number;
+    extraLeadMinutes: number[];
     includeTasks: boolean;
     includeOverdue: boolean;
     includeHabits: boolean;
@@ -46,6 +47,15 @@ const summaryText = $derived.by(() => {
     }
     return text;
 });
+
+const extraLeadOptions = $derived([
+    {value: 1440, label: t("feishuExtraLeadDay", "提前 1 天")},
+    {value: 120, label: fmt(t("feishuExtraLeadHours", "提前 {n} 小时"), {n: 2})},
+    {value: 60, label: fmt(t("feishuExtraLeadHours", "提前 {n} 小时"), {n: 1})},
+    {value: 30, label: fmt(t("feishuExtraLeadMinutes", "提前 {n} 分钟"), {n: 30})},
+    {value: 15, label: fmt(t("feishuExtraLeadMinutes", "提前 {n} 分钟"), {n: 15})},
+    {value: 5, label: fmt(t("feishuExtraLeadMinutes", "提前 {n} 分钟"), {n: 5})},
+]);
 
 const switches = $derived([
     {field: "includeTasks", label: t("feishuIncludeTasks", "任务截止提醒"), desc: t("feishuIncludeTasksDesc", "今天及未来到期的待办任务 → 飞书任务"), checked: feishu.includeTasks},
@@ -131,6 +141,23 @@ const switches = $derived([
                 />
                 <span class="thb-settings-row__hint">{t("feishuLeadHint", "提前多少分钟由飞书提醒；0 表示准点提醒")}</span>
             </label>
+            <div class="thb-settings-row thb-feishu-row--wide">
+                <span class="thb-settings-row__label">{t("feishuExtraLeadLabel", "习惯日程多级提醒")}</span>
+                <div class="thb-feishu-extra" role="group" aria-label={t("feishuExtraLeadLabel", "习惯日程多级提醒")}>
+                    {#each extraLeadOptions as option (option.value)}
+                        <label class={`thb-feishu-chip${feishu.extraLeadMinutes.includes(option.value) ? " is-active" : ""}`}>
+                            <input
+                                type="checkbox"
+                                data-feishu-extra
+                                value={String(option.value)}
+                                checked={feishu.extraLeadMinutes.includes(option.value)}
+                            />
+                            <span>{option.label}</span>
+                        </label>
+                    {/each}
+                </div>
+                <span class="thb-settings-row__hint">{t("feishuExtraLeadHint", "可叠加多个提醒节点（与上方提前分钟数合并去重），用于习惯的飞书日程；飞书任务接口每个任务仅支持 1 个提醒，任务仍按上方提前分钟数提醒。")}</span>
+            </div>
         </div>
 
         <div class="thb-bot-switches thb-feishu-switches">

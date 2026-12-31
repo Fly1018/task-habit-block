@@ -19,6 +19,8 @@ export interface FeishuSettings {
     reminderTime: string;
     /** 提前提醒分钟数，0 表示准点 */
     leadMinutes: number;
+    /** 额外提醒节点（提前分钟数，可多选，例如 1440 / 60 / 15）；用于习惯的飞书日程，飞书任务接口每个任务仅支持 1 个提醒 */
+    extraLeadMinutes: number[];
     /** 同步今天及未来到期的待办任务到飞书任务 */
     includeTasks: boolean;
     /** 同步已逾期未完成的任务到飞书任务 */
@@ -45,6 +47,7 @@ export const DEFAULT_FEISHU_SETTINGS: FeishuSettings = {
     refreshTokenExpiresAt: 0,
     reminderTime: "09:00",
     leadMinutes: 15,
+    extraLeadMinutes: [],
     includeTasks: true,
     includeOverdue: true,
     includeHabits: true,
@@ -64,6 +67,24 @@ const normalizeLead = (input: unknown): number => {
         return DEFAULT_FEISHU_SETTINGS.leadMinutes;
     }
     return Math.max(0, Math.min(24 * 60, Math.round(value)));
+};
+
+const normalizeExtraLead = (input: unknown): number[] => {
+    if (!Array.isArray(input)) {
+        return [];
+    }
+    const values: number[] = [];
+    for (const item of input) {
+        const value = Number(item);
+        if (!Number.isFinite(value)) {
+            continue;
+        }
+        const minutes = Math.round(value);
+        if (minutes >= 1 && minutes <= 7 * 24 * 60 && !values.includes(minutes)) {
+            values.push(minutes);
+        }
+    }
+    return values.sort((a, b) => b - a).slice(0, 12);
 };
 
 const normalizeExpiry = (input: unknown): number => {
@@ -103,6 +124,7 @@ export const normalizeFeishuSettings = (input: unknown): FeishuSettings => {
         refreshTokenExpiresAt: normalizeExpiry(raw.refreshTokenExpiresAt),
         reminderTime: normalizeTime(raw.reminderTime),
         leadMinutes: normalizeLead(raw.leadMinutes),
+        extraLeadMinutes: normalizeExtraLead(raw.extraLeadMinutes),
         includeTasks: raw.includeTasks !== false,
         includeOverdue: raw.includeOverdue !== false,
         includeHabits: raw.includeHabits !== false,
@@ -357,6 +379,7 @@ export interface FeishuHabitEventPlan {
     timezone: string;
     recurrence: string;
     reminderMinutes: number;
+    extraReminderMinutes?: number[];
     signature: string;
 }
 
@@ -450,7 +473,7 @@ const habitDescription = (row: FeishuPlanRow): string => {
  */
 export const buildFeishuSyncPlan = (
     rows: FeishuPlanRow[],
-    settings: Pick<FeishuSettings, "includeTasks" | "includeOverdue" | "includeHabits" | "reminderTime" | "leadMinutes">,
+    settings: Pick<FeishuSettings, "includeTasks" | "includeOverdue" | "includeHabits" | "reminderTime" | "leadMinutes"> & {extraLeadMinutes?: number[]},
     today: ISODate,
     projects: {id: string; title: string}[] = [],
     now = Date.now(),
@@ -459,6 +482,7 @@ export const buildFeishuSyncPlan = (
     const events: FeishuHabitEventPlan[] = [];
     const timezone = feishuTimezone();
     const lead = Math.max(0, Math.round(Number(settings.leadMinutes) || 0));
+    const extraLeads = normalizeExtraLead(settings.extraLeadMinutes);
     const reminderTime = normalizeTime(settings.reminderTime);
     for (const row of rows) {
         const data = row.data;
@@ -478,6 +502,7 @@ export const buildFeishuSyncPlan = (
             }
             const taskRemindTime = normalizeRemindTime(data.remindTime) ?? reminderTime;
             const dueMs = dateAtLocalTimeMs(data.due, taskRemindTime);
+            // 飞书任务 v2 每个任务最多只能设置 1 个提醒，任务只使用主提醒 leadMinutes；多级节点用于习惯日程
             const reminderAt = dueMs - lead * 60_000;
             const reminderMinutes = reminderAt > now + 15_000 ? lead : undefined;
             const description = taskDescription(row, projects);
@@ -511,6 +536,7 @@ export const buildFeishuSyncPlan = (
             const endMs = startMs + 15 * 60_000;
             const summary = `习惯：${data.title.trim()}`;
             const description = habitDescription(row);
+            const extraReminderMinutes = extraLeads.filter((minutes) => minutes !== lead);
             const signature = JSON.stringify({
                 summary,
                 description,
@@ -518,6 +544,7 @@ export const buildFeishuSyncPlan = (
                 endMs,
                 timezone,
                 reminderMinutes: lead,
+                ...(extraReminderMinutes.length > 0 ? {extraReminderMinutes} : {}),
                 recurrence: "FREQ=DAILY;INTERVAL=1",
             });
             events.push({
@@ -529,6 +556,7 @@ export const buildFeishuSyncPlan = (
                 timezone,
                 recurrence: "FREQ=DAILY;INTERVAL=1",
                 reminderMinutes: lead,
+                ...(extraReminderMinutes.length > 0 ? {extraReminderMinutes} : {}),
                 signature,
             });
         }
@@ -565,22 +593,27 @@ export const feishuEventAttendeesBody = (openId: string): Record<string, unknown
 });
 
 /** 构造飞书日程创建请求体（开始/结束时间为秒级时间戳）。 */
-export const feishuEventCreateBody = (plan: FeishuHabitEventPlan): Record<string, unknown> => ({
-    summary: plan.summary,
-    description: plan.description,
-    need_notification: true,
-    start_time: {
-        timestamp: String(Math.floor(plan.startMs / 1000)),
-        timezone: plan.timezone,
-    },
-    end_time: {
-        timestamp: String(Math.floor(plan.endMs / 1000)),
-        timezone: plan.timezone,
-    },
-    reminders: [{minutes: plan.reminderMinutes}],
-    recurrence: plan.recurrence,
-    visibility: "default",
-});
+export const feishuEventCreateBody = (plan: FeishuHabitEventPlan): Record<string, unknown> => {
+    const reminders = Array.from(new Set([plan.reminderMinutes, ...(plan.extraReminderMinutes ?? [])]))
+        .sort((a, b) => b - a)
+        .map((minutes) => ({minutes}));
+    return {
+        summary: plan.summary,
+        description: plan.description,
+        need_notification: true,
+        start_time: {
+            timestamp: String(Math.floor(plan.startMs / 1000)),
+            timezone: plan.timezone,
+        },
+        end_time: {
+            timestamp: String(Math.floor(plan.endMs / 1000)),
+            timezone: plan.timezone,
+        },
+        reminders,
+        recurrence: plan.recurrence,
+        visibility: "default",
+    };
+};
 
 export interface FeishuSyncState {
     calendarId?: string;

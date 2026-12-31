@@ -3,6 +3,20 @@ import {flushSync, mount, unmount} from "svelte";
 import "./index.scss";
 import {recordFocusSession, setTaskStatus, taskStatus} from "./core/actions";
 import {
+    appendBackupSnapshot,
+    BACKUP_STORE_STORAGE,
+    backupDateStamp,
+    backupFileName,
+    createBackupBundle,
+    emptyBackupStore,
+    formatBackupJson,
+    makeBackupSnapshot,
+    normalizeBackupStore,
+    parseBackupBundle,
+    type BackupReason,
+    type BackupStore,
+} from "./core/backup";
+import {
     buildFeishuSyncPlan,
     emptyFeishuSyncState,
     extractFeishuOAuthCode,
@@ -208,6 +222,8 @@ export default class TaskHabitBlockPlugin extends Plugin {
     private feishuTenantToken = "";
     private feishuTenantTokenExpiresAt = 0;
     private feishuTenantTokenKey = "";
+    private backupStore: BackupStore = emptyBackupStore();
+    private backupRunning = false;
 
     private readonly onSelectionChange = (): void => {
         const live = this.liveEditorSelection();
@@ -363,6 +379,11 @@ export default class TaskHabitBlockPlugin extends Plugin {
             feishuSyncNow: () => this.syncFeishuNow(),
             feishuClear: () => this.clearFeishuSynced(),
             getFeishuStatus: () => this.feishuStatus(),
+            getBackupStatus: () => this.backupStatus(),
+            backupNow: () => this.createManualBackup(),
+            backupExport: () => this.exportBackup(),
+            backupImport: (json) => this.importBackup(json),
+            backupRestoreLatest: () => this.restoreLatestBackup(),
             getPomodoroState: () => this.pomodoro?.getState() ?? {
                 phase: "idle",
                 running: false,
@@ -413,6 +434,12 @@ export default class TaskHabitBlockPlugin extends Plugin {
         } catch (error) {
             console.warn("[task-habit-block] load feishu sync state failed", error);
             this.feishuState = emptyFeishuSyncState();
+        }
+        try {
+            this.backupStore = normalizeBackupStore(await this.loadData(BACKUP_STORE_STORAGE));
+        } catch (error) {
+            console.warn("[task-habit-block] load backup store failed", error);
+            this.backupStore = emptyBackupStore();
         }
 
         this.addTab({
@@ -510,11 +537,13 @@ export default class TaskHabitBlockPlugin extends Plugin {
         this.reminderTimer = window.setInterval(() => {
             this.checkReminder();
             this.checkFeishuSync();
+            void this.checkAutoBackup();
         }, 60_000);
         this.startupTimer = window.setTimeout(() => {
             this.startupTimer = null;
             this.checkReminder();
             this.checkFeishuSync();
+            void this.checkAutoBackup();
         }, 8000);
         // 启动后扫描文档里的原生待办列表，自动收录到插件任务数据
         this.scheduleDocTaskScan(2500);
@@ -1022,6 +1051,121 @@ export default class TaskHabitBlockPlugin extends Plugin {
         const response = await this.saveData(STANDALONE_TASKS_STORAGE, file) as {code?: number; msg?: string} | undefined;
         if (response && typeof response === "object" && typeof response.code === "number" && response.code !== 0) {
             throw {msg: response.msg || this.t("writeFailed", "写入块失败")};
+        }
+    }
+
+    /* -------------------------- 本地备份与导入导出 -------------------------- */
+
+    private backupStatus(): {autoEnabled: boolean; lastAt: number; count: number} {
+        return {
+            autoEnabled: this.settings.backup?.autoEnabled !== false,
+            lastAt: this.backupStore.items[0]?.createdAt ?? 0,
+            count: this.backupStore.items.length,
+        };
+    }
+
+    /** 每天首次打开思源时自动保存一份本地快照（最多保留 7 份）。 */
+    private async checkAutoBackup(): Promise<void> {
+        if (this.backupRunning || this.settings.backup?.autoEnabled === false) {
+            return;
+        }
+        const now = Date.now();
+        const today = backupDateStamp(now);
+        if (this.backupStore.autoLastDate === today) {
+            return;
+        }
+        this.backupRunning = true;
+        try {
+            const tasks = await this.loadStandaloneTaskFile();
+            const snapshot = makeBackupSnapshot(this.settings, tasks, "auto", now);
+            const nextStore = {...appendBackupSnapshot(this.backupStore, snapshot), autoLastDate: today};
+            await this.saveData(BACKUP_STORE_STORAGE, nextStore);
+            this.backupStore = nextStore;
+        } catch (error) {
+            console.warn("[task-habit-block] auto backup failed", error);
+        } finally {
+            this.backupRunning = false;
+        }
+    }
+
+    private async createManualBackup(): Promise<{autoEnabled: boolean; lastAt: number; count: number}> {
+        if (this.backupRunning) {
+            throw {msg: this.t("backupBusy", "正在备份，请稍后再试")};
+        }
+        this.backupRunning = true;
+        try {
+            const tasks = await this.loadStandaloneTaskFile();
+            const snapshot = makeBackupSnapshot(this.settings, tasks, "manual", Date.now());
+            const nextStore = appendBackupSnapshot(this.backupStore, snapshot);
+            await this.saveData(BACKUP_STORE_STORAGE, nextStore);
+            this.backupStore = nextStore;
+            return this.backupStatus();
+        } finally {
+            this.backupRunning = false;
+        }
+    }
+
+    private async exportBackup(): Promise<{filename: string; json: string}> {
+        const tasks = await this.loadStandaloneTaskFile();
+        const now = Date.now();
+        return {
+            filename: backupFileName(now),
+            json: formatBackupJson(createBackupBundle(this.settings, tasks, now)),
+        };
+    }
+
+    private async importBackup(json: string): Promise<{autoEnabled: boolean; lastAt: number; count: number}> {
+        const parsed = parseBackupBundle(json);
+        if (!parsed.ok) {
+            throw {msg: parsed.error};
+        }
+        return this.applyBackupData(parsed.data.settings, parsed.data.tasks, "before-import");
+    }
+
+    private async restoreLatestBackup(): Promise<{autoEnabled: boolean; lastAt: number; count: number}> {
+        const latest = this.backupStore.items.find((item) => item.reason === "auto" || item.reason === "manual")
+            ?? this.backupStore.items[0];
+        if (!latest) {
+            throw {msg: this.t("backupNoSnapshot", "还没有可恢复的备份")};
+        }
+        return this.applyBackupData(latest.settings, latest.tasks, "before-restore");
+    }
+
+    /** 覆盖当前数据前先保留一份安全快照，并重置飞书同步记录以便按新数据重新对齐远端。 */
+    private async applyBackupData(
+        settings: PluginSettings,
+        tasks: StandaloneTasksFile,
+        safetyReason: BackupReason,
+    ): Promise<{autoEnabled: boolean; lastAt: number; count: number}> {
+        if (this.backupRunning) {
+            throw {msg: this.t("backupBusy", "正在备份，请稍后再试")};
+        }
+        this.backupRunning = true;
+        try {
+            const previousTasks = await this.loadStandaloneTaskFile();
+            const safety = makeBackupSnapshot(this.settings, previousTasks, safetyReason, Date.now());
+            const nextStore = appendBackupSnapshot(this.backupStore, safety);
+            await this.saveData(BACKUP_STORE_STORAGE, nextStore);
+            this.backupStore = nextStore;
+
+            this.settings = normalizeSettings(settings);
+            this.reminderEnabled = this.settings.reminderEnabled;
+            this.feishuState = emptyFeishuSyncState();
+            this.feishuLastAttempt = 0;
+            this.feishuRetryAfter = 0;
+            this.feishuTenantToken = "";
+            this.feishuTenantTokenExpiresAt = 0;
+            this.feishuTenantTokenKey = "";
+            this.pomodoro?.updateSettings(this.settings.pomodoro);
+
+            await this.saveData(SETTINGS_STORAGE, this.settings);
+            await this.saveStandaloneTaskFile(normalizeStandaloneTasks(tasks));
+            await this.saveData(FEISHU_SYNC_STORAGE, this.feishuState);
+            window.setTimeout(() => this.checkFeishuSync(), 120);
+            this.refreshAllViews();
+            return this.backupStatus();
+        } finally {
+            this.backupRunning = false;
         }
     }
 

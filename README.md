@@ -10,7 +10,7 @@ A task and habit manager for SiYuan Note: put interactive task cards and habit c
 - **Habit cards**: daily / weekly / monthly / N-times-per-week / N-times-per-month schedules, streaks, heatmaps, pause, skip, and quantity habits (e.g. drink 2000 ml).
 - **Dashboard**: four main tabs — Today / Tasks / Habits / Review — with Inbox, seven task views, projects, reports and AI review.
 - **Focus timer**: Pomodoro with task binding or free focus; closing the dialog keeps the timer running and shows a mini capsule.
-- **Reminders**: desktop system notifications and daily Feishu bot push.
+- **Reminders & backup**: Feishu task / calendar reminders (habit events support multi-stage offsets such as 1 day, 1 hour and 15 minutes before), plus daily automatic local backups with export / import / restore.
 
 ## Quick Start
 
@@ -33,7 +33,7 @@ Top-right shortcuts:
 - **+ Quick Add**: quickly create a task or habit, either in a document or only in plugin data.
 - **🍅 Focus**: open the focus dialog.
 - **Refresh**: reload task and habit data.
-- **⚙ Settings**: manage reminders, bot push and Pomodoro in one place.
+- **⚙ Settings**: manage reminders, Feishu reminders (including multi-stage reminders), Pomodoro, misc options and data backup in one place.
 
 ## Core Features
 
@@ -79,10 +79,11 @@ Click **⚙ Settings** in the top-right. All sections are in one scrollable wind
 | Section | Contents |
 | --- | --- |
 | **Reminders** | Desktop reminder switch, daily time, lead days, notification permission check, send test notification. |
-| **Bot Push** | Feishu custom bot Webhook, optional signing Secret, daily time, lead minutes, task due / overdue / habit check-in switches, send test message. |
+| **Feishu Reminders** | Feishu app ID / App Secret, daily time, primary lead minutes, multi-stage reminder chips, sync scope, sync now and clear. |
 | **Pomodoro** | Focus length, short break, long break, long-break interval, daily goal, auto-start next phase, sound and phase notifications. |
+| **Misc** | Default Quick Add location, document search, and data backup (daily auto backup, backup now, export / import and restore latest). |
 
-The **Save Settings** button stays pinned at the bottom of the dialog.
+The **Save Settings** button stays pinned at the bottom for Feishu reminder settings; desktop reminders, misc options, Pomodoro and the backup switch save automatically.
 
 ### Desktop Notifications
 
@@ -95,34 +96,30 @@ At the scheduled time, system notifications remind you about:
 
 Clicking a system notification opens the dashboard. If system notifications are unavailable or denied, the plugin falls back to an in-app notice.
 
-### Feishu Bot Push
+### Feishu Reminders
 
-Use this when you want daily task and habit summaries in a Feishu group, including on your phone.
+The plugin syncs through a Feishu custom app's identity:
 
-**First-time setup:**
+- Open tasks become Feishu Tasks and are reminded before their due time (Feishu Tasks supports only one reminder per task).
+- Active habits become daily recurring Feishu Calendar events; besides the primary lead time, you can stack extra offsets such as 1 day, 2 hours, 1 hour, 30 minutes, 15 minutes or 5 minutes before. Duplicate offsets are merged.
+- See the project's Feishu setup guide for creating the app, permissions and contact data scope.
 
-1. Open a Feishu group → Settings → Group Bots → Add Bot → **Custom Bot**.
-2. Name the bot, then copy the **Webhook URL**.
-3. For signing verification, enable it and copy the **Secret**.
-4. In SiYuan, open **⚙ Settings → Bot Push** and fill in the Webhook (and optional Secret).
-5. Set the daily reminder time, lead minutes and which items to include.
-6. Click **Send Test Message**. Once the group receives it, click **Save Settings**.
+### Data Backup
 
-**What gets pushed:**
-
-- A Feishu interactive card with task title, due date, priority, estimate, tags, project, overdue days and unchecked habits.
-- Document tasks include a `siyuan://blocks/...` link back to the source block.
-- At most one push per day; skipped when there is nothing to remind; failed sends retry after 5 minutes.
-
-**Example:** reminder time `09:00` with `15` lead minutes sends at `08:45` each day.
+- **Auto backup**: when enabled, saves one local snapshot on the first launch each day and keeps the latest 7 snapshots.
+- **Backup now**: saves a snapshot of current plugin settings and local tasks / habits immediately.
+- **Export / import**: downloads a JSON backup file that can be imported later or on another device.
+- **Restore latest**: restores the most recent auto / manual backup; a safety snapshot is saved before any import or restore.
+- Importing or restoring resets Feishu sync records and re-syncs with the imported settings. Task cards inside documents are covered by normal SiYuan document backups.
+- Backup files contain local settings such as the Feishu App Secret; keep them safe and do not share them with untrusted people.
 
 ## Data & Privacy
 
 - **Document tasks / habits**: stored in the custom block's `content`, so they sync, back up and export with your SiYuan documents.
 - **Local tasks**: when "do not write to document" is checked, tasks are stored only in the current workspace's plugin data, never inserted into documents.
-- **Settings & secrets**: Feishu Webhook, signing Secret, saved filters and view preferences stay in the current workspace's plugin settings and are not synced with documents. Do not share config files containing bot credentials.
+- **Settings & secrets**: Feishu App ID / App Secret, saved filters and view preferences stay in the current workspace's plugin settings and are not synced with documents. Exported backups include these settings; keep them safe.
+- **Local backup snapshots**: stored in the current workspace's plugin data, keeping at most the latest 7 snapshots.
 - **History**: each card keeps the latest 500 activity records.
-- **Legacy ICS config**: current versions use Feishu bot push. The old calendar subscription / OSS / S3 / cloud storage settings are no longer shown or uploaded, and existing task and habit data is unaffected.
 
 ## FAQ
 
@@ -134,9 +131,9 @@ Inbox only holds lightweight items that are open, have no due date, no tags and 
 
 Document tasks are written into SiYuan documents and sync with them. Local tasks live only in plugin data, keeping documents clean, but they do not travel automatically to another workspace.
 
-**I did not receive a Feishu message. What should I check?**
+**I did not receive a Feishu reminder. What should I check?**
 
-Check that the bot is still in the group, the Webhook is correct, daily auto-push is enabled, the reminder time and lead minutes are right, and there are tasks due / overdue or unchecked habits today. Use **Send Test Message** to verify quickly.
+Check that Feishu reminders are enabled, the App ID / App Secret are correct, the app is published with the required permissions, the contact data scope covers all members, reminder offsets have not already passed, and there are due tasks or active habits. Open **Settings → Feishu Reminders** and click **Sync Now** to inspect the latest status.
 
 **It says kernel proxy sending failed. What is that?**
 

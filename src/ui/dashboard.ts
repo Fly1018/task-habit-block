@@ -189,6 +189,12 @@ export interface DashboardDeps {
         taskCount: number;
         eventCount: number;
     };
+    /** 本地自动备份与导入导出 */
+    getBackupStatus?: () => {autoEnabled: boolean; lastAt: number; count: number};
+    backupNow?: () => Promise<{autoEnabled: boolean; lastAt: number; count: number}>;
+    backupExport?: () => Promise<{filename: string; json: string}>;
+    backupImport?: (json: string) => Promise<{autoEnabled: boolean; lastAt: number; count: number}>;
+    backupRestoreLatest?: () => Promise<{autoEnabled: boolean; lastAt: number; count: number}>;
     getPomodoroState: () => PomodoroState;
     startPomodoro: (task?: {
         id: string;
@@ -305,6 +311,9 @@ export class DashboardView {
         docs: DocOption[];
         docsLoaded: boolean;
         selectedDocId: string;
+        backupAutoEnabled: boolean;
+        backupLastAt: number;
+        backupCount: number;
     } | null = null;
     private quickPrefillDate: string | undefined;
     private quickEditRowId: string | undefined;
@@ -824,6 +833,9 @@ export class DashboardView {
             docs: this.miscDocs,
             docsLoaded: this.miscDocsLoaded,
             selectedDocId: this.miscSelectedDocId,
+            backupAutoEnabled: this.deps.getBackupStatus?.().autoEnabled ?? settings.backup?.autoEnabled !== false,
+            backupLastAt: this.deps.getBackupStatus?.().lastAt ?? 0,
+            backupCount: this.deps.getBackupStatus?.().count ?? 0,
         });
         this.settingsModalInstance = mount(SettingsModal, {
             target: this.container,
@@ -844,6 +856,7 @@ export class DashboardView {
                     appSecret: feishu.appSecret,
                     reminderTime: feishu.reminderTime,
                     leadMinutes: feishu.leadMinutes,
+                    extraLeadMinutes: feishu.extraLeadMinutes ?? [],
                     includeTasks: feishu.includeTasks,
                     includeOverdue: feishu.includeOverdue,
                     includeHabits: feishu.includeHabits,
@@ -1384,6 +1397,20 @@ export class DashboardView {
                 }
                 return;
             }
+            case "backup-now":
+                void this.runBackupNow();
+                return;
+            case "backup-export":
+                void this.exportBackupFile();
+                return;
+            case "backup-import": {
+                const input = this.container.querySelector<HTMLInputElement>('.thb-settings-modal [data-role="backup-file"]');
+                input?.click();
+                return;
+            }
+            case "backup-restore":
+                void this.restoreLatestBackup();
+                return;
             case "quick-submit":
                 void this.submitQuickAdd();
                 return;
@@ -1828,6 +1855,19 @@ export class DashboardView {
         const miscField = target.dataset?.miscField;
         if (miscField === "noDoc") {
             void this.saveMiscSettings({quickAddWriteToDocument: !(target as HTMLInputElement).checked});
+            return;
+        }
+        if (target.dataset?.backupField === "autoEnabled") {
+            const current = this.deps.getSettings().backup;
+            void this.saveMiscSettings({backup: {...current, autoEnabled: (target as HTMLInputElement).checked}});
+            return;
+        }
+        if (role === "backup-file" && target instanceof HTMLInputElement) {
+            const file = target.files?.[0] ?? null;
+            target.value = "";
+            if (file) {
+                void this.importBackupFile(file);
+            }
             return;
         }
         if (role === "inbox-no-doc") {
@@ -3682,6 +3722,10 @@ export class DashboardView {
         this.miscProps.docs = this.miscDocs;
         this.miscProps.docsLoaded = this.miscDocsLoaded;
         this.miscProps.selectedDocId = this.miscSelectedDocId;
+        const backup = this.deps.getBackupStatus?.();
+        this.miscProps.backupAutoEnabled = backup?.autoEnabled ?? settings.backup?.autoEnabled !== false;
+        this.miscProps.backupLastAt = backup?.lastAt ?? 0;
+        this.miscProps.backupCount = backup?.count ?? 0;
     }
 
     private async saveMiscSettings(patch: Partial<PluginSettings>): Promise<void> {
@@ -3693,6 +3737,111 @@ export class DashboardView {
         } catch (error) {
             showMessage(this.errorText(error, this.t("saveFailed", "保存失败")), 4000, "error");
         }
+    }
+
+    private setBackupActionStatus(text: string, kind: "ok" | "error" | "" = ""): void {
+        const statusEl = this.container.querySelector<HTMLElement>('[data-role="backup-action-status"]');
+        if (!statusEl) {
+            return;
+        }
+        statusEl.textContent = text;
+        statusEl.classList.toggle("is-error", kind === "error");
+        statusEl.classList.toggle("is-ok", kind === "ok");
+    }
+
+    private async runBackupNow(): Promise<void> {
+        const t = this.t;
+        if (!this.deps.backupNow) {
+            this.setBackupActionStatus(t("backupUnavailable", "当前环境暂不支持备份"), "error");
+            return;
+        }
+        this.setBackupActionStatus(t("backupWorking", "正在处理…"));
+        try {
+            await this.deps.backupNow();
+            this.syncMiscProps();
+            const message = t("backupNowDone", "已保存一份本地备份");
+            this.setBackupActionStatus(message, "ok");
+            showMessage(message, 2500, "info");
+        } catch (error) {
+            const message = this.errorText(error, t("backupFailed", "备份失败"));
+            this.setBackupActionStatus(message, "error");
+            showMessage(message, 4000, "error");
+        }
+    }
+
+    private async exportBackupFile(): Promise<void> {
+        const t = this.t;
+        if (!this.deps.backupExport) {
+            this.setBackupActionStatus(t("backupUnavailable", "当前环境暂不支持备份"), "error");
+            return;
+        }
+        this.setBackupActionStatus(t("backupWorking", "正在处理…"));
+        try {
+            const {filename, json} = await this.deps.backupExport();
+            const blob = new Blob([json], {type: "application/json;charset=utf-8"});
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = filename;
+            anchor.style.display = "none";
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+            const message = t("backupExportDone", "备份文件已导出");
+            this.setBackupActionStatus(message, "ok");
+            showMessage(message, 2500, "info");
+        } catch (error) {
+            const message = this.errorText(error, t("backupFailed", "备份失败"));
+            this.setBackupActionStatus(message, "error");
+            showMessage(message, 4000, "error");
+        }
+    }
+
+    private async importBackupFile(file: File): Promise<void> {
+        const t = this.t;
+        if (!this.deps.backupImport) {
+            this.setBackupActionStatus(t("backupUnavailable", "当前环境暂不支持备份"), "error");
+            return;
+        }
+        if (!window.confirm(t("backupImportConfirm", "导入会覆盖当前插件设置与本地任务/习惯（导入前会自动保留一份备份），确定继续吗？"))) {
+            return;
+        }
+        this.setBackupActionStatus(t("backupWorking", "正在处理…"));
+        try {
+            const text = await file.text();
+            await this.deps.backupImport(text);
+            this.applyBackupResult(t("backupImportDone", "备份已导入；飞书同步记录已重置，稍后会自动重新同步"));
+        } catch (error) {
+            const message = this.errorText(error, t("backupImportFailed", "导入备份失败"));
+            this.setBackupActionStatus(message, "error");
+            showMessage(message, 4000, "error");
+        }
+    }
+
+    private async restoreLatestBackup(): Promise<void> {
+        const t = this.t;
+        if (!this.deps.backupRestoreLatest) {
+            this.setBackupActionStatus(t("backupUnavailable", "当前环境暂不支持备份"), "error");
+            return;
+        }
+        if (!window.confirm(t("backupRestoreConfirm", "恢复最近备份会覆盖当前插件设置与本地任务/习惯（恢复前会自动保留一份备份），确定继续吗？"))) {
+            return;
+        }
+        this.setBackupActionStatus(t("backupWorking", "正在处理…"));
+        try {
+            await this.deps.backupRestoreLatest();
+            this.applyBackupResult(t("backupRestoreDone", "已恢复最近备份；飞书同步记录已重置，稍后会自动重新同步"));
+        } catch (error) {
+            const message = this.errorText(error, t("backupRestoreFailed", "恢复备份失败"));
+            this.setBackupActionStatus(message, "error");
+            showMessage(message, 4000, "error");
+        }
+    }
+
+    private applyBackupResult(message: string): void {
+        this.syncMiscProps();
+        showMessage(message, 3500, "info");
     }
 
     private renderQuickAddModal(): void {
@@ -4555,6 +4704,10 @@ export class DashboardView {
         const leadMinutes = Number.isFinite(rawLead)
             ? Math.max(0, Math.min(1440, Math.round(rawLead)))
             : current.leadMinutes;
+        const extraLeadMinutes = Array.from(root?.querySelectorAll<HTMLInputElement>("[data-feishu-extra]:checked") ?? [])
+            .map((el) => Number(el.value))
+            .filter((value) => Number.isFinite(value) && value >= 1 && value <= 7 * 24 * 60)
+            .sort((a, b) => b - a);
         const redirect = (field("redirectUri")?.value ?? current.redirectUri).trim();
         return {
             ...current,
@@ -4566,6 +4719,7 @@ export class DashboardView {
                 ? (timeEl?.value as string)
                 : current.reminderTime,
             leadMinutes,
+            extraLeadMinutes,
             includeTasks: field("includeTasks")?.checked ?? current.includeTasks,
             includeOverdue: field("includeOverdue")?.checked ?? current.includeOverdue,
             includeHabits: field("includeHabits")?.checked ?? current.includeHabits,

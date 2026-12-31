@@ -91,6 +91,15 @@ export interface IcsCloudSettings {
     publicRead: boolean;
 }
 
+export interface BackupSettings {
+    /** 每天首次打开思源时自动保存一份本地备份 */
+    autoEnabled: boolean;
+}
+
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
+    autoEnabled: true,
+};
+
 export interface PluginSettings {
     /** 设置结构版本（v0.24 起用于一次性迁移，例如把新增的周视图加入旧设置的启用视图）。 */
     schemaVersion?: number;
@@ -111,6 +120,8 @@ export interface PluginSettings {
     bot: BotSettings;
     /** v0.30：飞书开放平台自建应用（任务写入飞书任务，习惯写入飞书日程） */
     feishu: FeishuSettings;
+    /** 本地自动备份与导入导出 */
+    backup: BackupSettings;
     /** v0.26–v0.28 的 ICS 手机日历订阅配置；v0.29 起不再展示与上传，仅保留旧数据兼容 */
     ics: IcsSettings;
     /** 番茄钟专注偏好设置（v0.8） */
@@ -303,6 +314,7 @@ export const defaultSettings = (): PluginSettings => ({
     ai: {...DEFAULT_AI_SETTINGS},
     bot: {...DEFAULT_BOT_SETTINGS},
     feishu: {...DEFAULT_FEISHU_SETTINGS},
+    backup: {...DEFAULT_BACKUP_SETTINGS},
     ics: {
         ...DEFAULT_ICS_SETTINGS,
         cloud: {
@@ -416,6 +428,9 @@ export const normalizeSettings = (input: unknown): PluginSettings => {
             ? normalizeBotSettings(raw.bot)
             : normalizeBotSettings(undefined, hasLegacyIcs ? legacyIcs : undefined),
         feishu: normalizeFeishuSettings(raw.feishu),
+        backup: raw.backup && typeof raw.backup === "object" && !Array.isArray(raw.backup)
+            ? {autoEnabled: (raw.backup as {autoEnabled?: unknown}).autoEnabled !== false}
+            : {...DEFAULT_BACKUP_SETTINGS},
         ics: legacyIcs,
         pomodoro: normalizePomodoroSettings(raw.pomodoro),
         enabledTaskViews: enabledViews,

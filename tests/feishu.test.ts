@@ -48,6 +48,7 @@ describe("飞书设置与 OAuth 纯函数", () => {
         assert.equal(defaults.redirectUri, "https://127.0.0.1");
         assert.equal(defaults.reminderTime, "09:00");
         assert.equal(defaults.leadMinutes, 15);
+        assert.deepEqual(defaults.extraLeadMinutes, []);
         assert.equal(defaults.includeTasks, true);
         assert.equal(defaults.includeOverdue, true);
         assert.equal(defaults.includeHabits, true);
@@ -68,6 +69,14 @@ describe("飞书设置与 OAuth 纯函数", () => {
         assert.equal(normalized.leadMinutes, 1440);
         assert.equal(normalized.redirectUri, "https://127.0.0.1");
         assert.equal(normalized.enabled, false);
+    });
+
+    it("多级提醒节点归一化：去重、倒序并限制在 1 分钟到 7 天", () => {
+        const normalized = normalizeFeishuSettings({
+            extraLeadMinutes: [60, 1440, 60, "15", 0, -5, 20000, "bad"],
+        });
+        assert.deepEqual(normalized.extraLeadMinutes, [1440, 60, 15]);
+        assert.deepEqual(normalizeFeishuSettings({extraLeadMinutes: "15"}).extraLeadMinutes, []);
     });
 
     it("生成授权链接：包含 client_id、编码后的 redirect_uri 与所需 scopes", () => {
@@ -255,6 +264,37 @@ describe("飞书同步计划", () => {
         assert.equal(body.recurrence, "FREQ=DAILY;INTERVAL=1");
         assert.deepEqual(body.reminders, [{minutes: 15}]);
         assert.equal(body.need_notification, true);
+    });
+
+    it("多级提醒：习惯日程按多个节点提醒；飞书任务因接口限制只使用主提醒", () => {
+        const settings = {...DEFAULT_FEISHU_SETTINGS, leadMinutes: 15, extraLeadMinutes: [1440, 60, 15]};
+        const rows = [
+            makeRow("t1", "task", "提交周报", {due: "2026-12-31"}),
+            makeRow("h1", "habit", "喝水", {repeat: {freq: "daily", interval: 1}}),
+        ];
+        const plan = buildFeishuSyncPlan(rows, settings, TODAY, [], NOW);
+        const task = plan.tasks[0];
+        assert.equal(task.reminderMinutes, 15);
+        assert.deepEqual(feishuTaskCreateBody(task, "token-1").reminders, [{relative_fire_minute: 15}]);
+        const event = plan.events[0];
+        assert.equal(event.reminderMinutes, 15);
+        assert.deepEqual(event.extraReminderMinutes, [1440, 60]);
+        assert.deepEqual(feishuEventCreateBody(event).reminders, [
+            {minutes: 1440},
+            {minutes: 60},
+            {minutes: 15},
+        ]);
+
+        const nearDue = buildFeishuSyncPlan(
+            [makeRow("t2", "task", "马上开始", {due: TODAY})],
+            {...DEFAULT_FEISHU_SETTINGS, leadMinutes: 120, extraLeadMinutes: [15]},
+            TODAY,
+            [],
+            NOW,
+        );
+        const nearTask = nearDue.tasks[0];
+        assert.equal(nearTask.reminderMinutes, undefined);
+        assert.equal("reminders" in feishuTaskCreateBody(nearTask, "token-2"), false);
     });
 
     it("同步状态归一化，保留任务/日程映射与日历 ID", () => {

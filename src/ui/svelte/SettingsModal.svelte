@@ -22,6 +22,9 @@ interface SettingsPage {
         docs: DocOption[];
         docsLoaded: boolean;
         selectedDocId: string;
+        backupAutoEnabled: boolean;
+        backupLastAt: number;
+        backupCount: number;
     };
     feishu: FeishuFormValues;
     status: FeishuStatusValues;
@@ -85,6 +88,9 @@ const pages = $derived<[string, string][]>([
                         docs={misc.docs}
                         docsLoaded={misc.docsLoaded}
                         selectedDocId={misc.selectedDocId}
+                        backupAutoEnabled={misc.backupAutoEnabled}
+                        backupLastAt={misc.backupLastAt}
+                        backupCount={misc.backupCount}
                         t={t}
                     />
                 </section>
