@@ -135,18 +135,18 @@ import FooterHint from "./svelte/FooterHint.svelte";
 import HabitRow from "./svelte/HabitRow.svelte";
 import KanbanView from "./svelte/KanbanView.svelte";
 import MatrixView from "./svelte/MatrixView.svelte";
+import ProjectCard from "./svelte/ProjectCard.svelte";
 import TableView from "./svelte/TableView.svelte";
 import TimelineView from "./svelte/TimelineView.svelte";
 import TaskRow from "./svelte/TaskRow.svelte";
 import WeekView from "./svelte/WeekView.svelte";
 import {createReactiveProps} from "./svelte/reactiveProps.svelte";
+import {buildProjectCardView, linkedProjectTasks} from "./svelte/projectModels";
 import {buildCalendarViewModel, buildKanbanColumns, buildMatrixCells, buildTaskTableModel, buildTimelineViewModel, buildWeekViewModel} from "./svelte/viewModels";
 import type {BulkProps, FiltersProps, MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
-    dueText,
     fmt,
     minutesText,
-    priorityText,
     shortDate,
     statusText,
     weekdayNames,
@@ -313,14 +313,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text 
     }
     if (text) {
         node.textContent = text;
-    }
-    return node;
-};
-
-const badge = (className: string, text: string, title = ""): HTMLSpanElement => {
-    const node = el("span", `thb-badge ${className}`.trim(), text);
-    if (title) {
-        node.title = title;
     }
     return node;
 };
@@ -3609,265 +3601,33 @@ export class DashboardView {
         return editor;
     }
 
-    private buildProjectCard(project: ThProject, today: ISODate, inbox = false): HTMLElement {
-        const t = this.t;
+    private appendProjectCard(parent: HTMLElement, project: ThProject, today: ISODate, inbox = false): void {
         const statsRows = inbox
             ? this.rows.map((row) => (row.data.kind === "task" && !row.data.projectId
                 ? {id: row.id, data: {...row.data, projectId: project.id}}
                 : row))
             : this.rows;
         const stats = projectStats(project.id, statsRows, today);
-        const ms = milestoneProgress(project);
-        const dueInfo = this.projectDueInfo(project, today);
-        const card = el(
-            "article",
-            `thb-project-card is-color-${project.color} is-${project.status}${inbox ? " is-inbox" : ""}`,
-        );
-        card.dataset.projectCard = project.id;
-
-        const head = el("div", "thb-project-card__head");
-        const identity = el("div", "thb-project-card__identity");
-        identity.dataset.action = "project-open-detail";
-        identity.dataset.projectId = project.id;
-        identity.tabIndex = 0;
-        identity.setAttribute("role", "button");
-        identity.title = t("projectOpenDetailHint", "点击查看项目详情与时间线");
-        const icon = el("div", "thb-project-card__icon", inbox ? "📥" : "📁");
-        const titleWrap = el("div", "thb-project-card__titlewrap");
-        const titleLine = el("div", "thb-project-card__titleline");
-        titleLine.append(el("h4", "thb-project-card__title", project.title));
-        if (inbox) {
-            const defaultPill = el("span", "thb-project-pill is-default", t("inboxProjectDefaultBadge", "默认项目"));
-            defaultPill.title = t("inboxProjectDefaultHint", "未指定项目的任务默认归入收件箱");
-            titleLine.append(defaultPill, el("span", "thb-project-pill is-active", this.projectStatusText(project.status)));
-        } else {
-            const parentTag = el("span", "thb-project-parent-pill", `↳ ${t("projectParentBadge", "父任务")}`);
-            parentTag.title = t("projectParentHint", "项目就是父任务，下面的任务都是它的子任务");
-            const pill = el("span", `thb-project-pill is-${project.status}`, this.projectStatusText(project.status));
-            titleLine.append(parentTag, pill);
-        }
-        titleWrap.append(titleLine);
-        const description = inbox
-            ? (project.description || t("inboxProjectDesc", "未归入其他项目的任务先放这里，可随时移入具体项目。"))
-            : project.description;
-        if (description) {
-            titleWrap.append(el("p", "thb-project-card__desc", description));
-        }
-        identity.append(icon, titleWrap);
-
-        if (!inbox) {
-            const tools = el("div", "thb-project-card__tools");
-            const statusBtn = el("button", "thb-project-tool", project.status === "active"
-                ? `⏸ ${t("projectPause", "暂停")}`
-                : project.status === "paused"
-                    ? `▶ ${t("projectResume", "继续")}`
-                    : `↻ ${t("projectReopen", "重新开始")}`);
-            statusBtn.type = "button";
-            statusBtn.dataset.action = "project-status";
-            statusBtn.dataset.projectId = project.id;
-            const editBtn = el("button", "thb-project-tool", `✎ ${t("edit", "编辑")}`);
-            editBtn.type = "button";
-            editBtn.dataset.action = "project-edit";
-            editBtn.dataset.projectId = project.id;
-            const deleteBtn = el("button", "thb-project-tool thb-project-tool--danger", "🗑");
-            deleteBtn.type = "button";
-            deleteBtn.dataset.action = "project-delete";
-            deleteBtn.dataset.projectId = project.id;
-            deleteBtn.title = t("deleteProject", "删除项目");
-            deleteBtn.setAttribute("aria-label", t("deleteProject", "删除项目"));
-            tools.append(statusBtn, editBtn, deleteBtn);
-            head.append(identity, tools);
-        } else {
-            head.append(identity);
-        }
-        card.append(head);
-
-        if (!inbox && this.projectConfirmDeleteId === project.id) {
-            const confirm = el("div", "thb-project-confirm");
-            confirm.append(el("span", "thb-project-confirm__text", t("projectDeleteConfirm", "删除这个项目？关联任务会保留并移出项目。")));
-            const ok = el("button", "thb-project-btn thb-project-btn--danger", t("projectDeleteOk", "确认删除"));
-            ok.type = "button";
-            ok.dataset.action = "project-delete-confirm";
-            ok.dataset.projectId = project.id;
-            const cancel = el("button", "thb-project-btn", t("cancel", "取消"));
-            cancel.type = "button";
-            cancel.dataset.action = "project-delete-cancel";
-            confirm.append(ok, cancel);
-            card.append(confirm);
-        }
-
-        const facts = el("div", "thb-project-card__facts");
-        if (inbox) {
-            facts.append(el("span", "thb-project-fact", `📥 ${fmt(t("inboxProjectOpen", "{n} 项待整理"), {n: stats.open})}`));
-        } else {
-            facts.append(el("span", `thb-project-fact thb-project-fact--${dueInfo.tone}`, `📅 ${dueInfo.text}`));
-            if (ms.total > 0) {
-                facts.append(el("span", "thb-project-fact", `◆ ${ms.done}/${ms.total} ${t("projectMilestoneUnit", "里程碑")}`));
-            }
-        }
-        if (stats.focusMinutes > 0 || stats.pomodoros > 0) {
-            const focus = stats.focusMinutes > 0 ? minutesText(stats.focusMinutes, t) : `${stats.pomodoros}`;
-            facts.append(el("span", "thb-project-fact thb-project-fact--focus", `🍅 ${focus}`));
-        }
-        card.append(facts);
-
-        const progress = el("div", "thb-project-progress");
-        const progressHead = el("div", "thb-project-progress__head");
-        progressHead.append(
-            el("span", "thb-project-progress__label", t("projectProgressLabel", "任务完成进度")),
-            el("strong", "thb-project-progress__percent", `${stats.percent}%`),
-        );
-        const bar = el("div", "thb-project-progress__bar");
-        bar.setAttribute("role", "progressbar");
-        bar.setAttribute("aria-valuemin", "0");
-        bar.setAttribute("aria-valuemax", "100");
-        bar.setAttribute("aria-valuenow", String(stats.percent));
-        const fill = el("div", "thb-project-progress__fill");
-        fill.style.width = `${Math.max(0, Math.min(100, stats.percent))}%`;
-        bar.append(fill);
-        const progressMeta = el("div", "thb-project-progress__meta");
-        if (stats.total === 0) {
-            progressMeta.append(el("span", "thb-project-progress__hint", inbox
-                ? t("inboxProjectNoTasksHint", "收件箱是空的，在下面记一条任务")
-                : t("projectNoTasksHint", "还没有任务，在下面添加第一条")));
-        } else {
-            progressMeta.append(el("span", "", fmt(t("projectTaskDone", "{done}/{total} 任务完成"), {
-                done: stats.done,
-                total: stats.total - stats.cancelled,
-            })));
-            if (stats.open > 0) {
-                progressMeta.append(el("span", "", fmt(t("projectTaskOpen", "{n} 项待办"), {n: stats.open})));
-            }
-            if (stats.overdue > 0) {
-                progressMeta.append(el("span", "is-overdue", fmt(t("projectTaskOverdue", "⚠ {n} 项逾期"), {n: stats.overdue})));
-            }
-            if (stats.openEstimateMinutes > 0) {
-                progressMeta.append(el("span", "", `⏱ ${t("projectOpenEstimate", "待办预计")} ${minutesText(stats.openEstimateMinutes, t)}`));
-            }
-        }
-        progress.append(progressHead, bar, progressMeta);
-        card.append(progress);
-
-        if (project.milestones.length > 0) {
-            const msWrap = el("div", "thb-project-card__milestones");
-            const preview = project.milestones.slice(0, 5);
-            for (const item of preview) {
-                const chip = el("span", `thb-project-ms-chip${item.done ? " is-done" : ""}`);
-                chip.append(document.createTextNode(`${item.done ? "✓" : "○"} ${item.title}`));
-                if (item.due) {
-                    chip.title = `${t("projectMilestoneDue", "里程碑截止日期")}：${shortDate(item.due)}`;
-                    chip.append(el("em", "thb-project-ms-chip__due", shortDate(item.due)));
-                }
-                msWrap.append(chip);
-            }
-            if (project.milestones.length > preview.length) {
-                msWrap.append(el("span", "thb-project-ms-chip is-more", `+${project.milestones.length - preview.length}`));
-            }
-            card.append(msWrap);
-        }
-
-        const linked = this.rows.filter((row) => row.data.kind === "task"
-            && (inbox ? !row.data.projectId : row.data.projectId === project.id));
-        const openTasks = linked
-            .filter((row) => isTaskPending(row.data, today))
-            .sort((a, b) => (a.data.due || "9999-12-31").localeCompare(b.data.due || "9999-12-31")
-                || (b.data.priority ?? 0) - (a.data.priority ?? 0)
-                || a.data.title.localeCompare(b.data.title));
-        const tasksBox = el("div", "thb-project-tasks");
-        const tasksHead = el("div", "thb-project-tasks__head");
-        const collapsed = this.projectCollapsed.has(project.id);
-        tasksHead.append(
-            el("span", "thb-project-tasks__title", t("projectTasksTitle", "子任务")),
-            el("span", "thb-project-tasks__count", String(openTasks.length)),
-            el("span", "thb-project-tasks__hint", t("projectChildrenHint", "项目即父任务")),
-        );
-        if (openTasks.length > 0) {
-            const toggle = el("button", "thb-project-tasks__toggle", collapsed
-                ? `${fmt(t("projectExpandTasks", "展开全部 {n} 项"), {n: openTasks.length})} ▾`
-                : `${t("projectCollapseTasks", "收起任务")} ▴`);
-            toggle.type = "button";
-            toggle.dataset.action = "project-tasks-toggle";
-            toggle.dataset.projectId = project.id;
-            toggle.setAttribute("aria-expanded", String(!collapsed));
-            toggle.title = collapsed
-                ? fmt(t("projectExpandTasks", "展开全部 {n} 项"), {n: openTasks.length})
-                : t("projectCollapseTasks", "收起任务");
-            tasksHead.append(toggle);
-        }
-        tasksBox.append(tasksHead);
-        if (openTasks.length === 0) {
-            tasksBox.append(el("div", "thb-project-tasks__empty", stats.done > 0
-                ? t("projectAllTasksDone", "太棒了，项目里的待办任务已全部完成 🎉")
-                : t("projectNoTasks", "还没有待办任务")));
-        } else if (!collapsed) {
-            const taskList = el("div", "thb-project-tasklist");
-            for (const row of openTasks) {
-                const data = row.data;
-                const item = el("div", "thb-project-task");
-                item.append(this.checkButton(row, t("markDone", "标记完成")));
-                const title = el("button", "thb-project-task__title", data.title || t("unnamedTask", "未命名任务"));
-                title.type = "button";
-                title.dataset.action = "open";
-                title.dataset.id = row.id;
-                title.title = row.storage === "standalone"
-                    ? t("standaloneTaskSourceHint", "仅保存在插件数据中，没有写入任何文档")
-                    : t("openSource", "打开来源文档");
-                item.append(title);
-                if (data.due) {
-                    const due = el("span", `thb-project-task__due${data.due < today ? " is-overdue" : data.due === today ? " is-today" : ""}`,
-                        data.due < today ? `📅 ${dueText(data.due, today, t)}` : `📅 ${shortDate(data.due)}`);
-                    item.append(due);
-                }
-                if (data.priority && data.priority > 0) {
-                    item.append(badge(`thb-badge--priority is-p${data.priority}`, priorityText(data.priority, t)));
-                }
-                const focus = el("button", "thb-project-task__icon", "🍅");
-                focus.type = "button";
-                focus.dataset.action = "pomodoro-focus";
-                focus.dataset.id = row.id;
-                focus.title = t("pomodoroFocusHint", "用番茄钟专注这个任务");
-                if (!inbox) {
-                    const unlink = el("button", "thb-project-task__icon thb-project-task__icon--muted", "×");
-                    unlink.type = "button";
-                    unlink.dataset.action = "project-unlink-task";
-                    unlink.dataset.id = row.id;
-                    unlink.title = t("projectUnlinkTask", "移出项目");
-                    item.append(focus, unlink);
-                } else {
-                    item.append(focus);
-                }
-                taskList.append(item);
-            }
-            tasksBox.append(taskList);
-        }
-        card.append(tasksBox);
-
-        const quick = el("div", "thb-project-quick");
-        const quickInput = document.createElement("input");
-        quickInput.type = "text";
-        quickInput.className = "b3-text-field thb-project-quick__input";
-        quickInput.dataset.role = "project-quick-input";
-        quickInput.dataset.projectId = project.id;
-        quickInput.maxLength = 200;
-        quickInput.autocomplete = "off";
-        quickInput.placeholder = inbox
-            ? t("inboxProjectQuickPlaceholder", "＋ 记一条任务到收件箱，回车添加…")
-            : t("projectQuickPlaceholder", "＋ 在本项目新增任务，回车添加…");
-        quickInput.setAttribute("aria-label", quickInput.placeholder);
-        const quickBtn = el("button", "thb-project-quick__btn", t("add", "添加"));
-        quickBtn.type = "button";
-        quickBtn.dataset.action = "project-quick-add";
-        quickBtn.dataset.projectId = project.id;
-        quick.append(quickInput, quickBtn);
-        card.append(quick);
-        card.addEventListener("click", (event) => {
-            const node = event.target as HTMLElement | null;
-            if (!node || node.closest("button, input, select, textarea, a, [data-action]")) {
-                return;
-            }
-            this.openProjectDetail(project.id);
+        const openTasks = linkedProjectTasks(this.rows, project.id, inbox, today, isTaskPending);
+        const view = buildProjectCardView({
+            project,
+            today,
+            inbox,
+            stats,
+            openTasks,
+            collapsed: this.projectCollapsed.has(project.id),
+            confirmDelete: this.projectConfirmDeleteId === project.id,
+            busyIds: Array.from(this.busy),
+            t: this.t,
         });
-        return card;
+        const instance = mount(ProjectCard, {
+            target: parent,
+            props: {
+                view,
+                onOpenDetail: (projectId: string) => this.openProjectDetail(projectId),
+            },
+        });
+        this.rowInstances.push(instance);
     }
 
     private openProjectDetail(projectId: string): void {
@@ -4338,9 +4098,9 @@ export class DashboardView {
             || (a.due || "9999-12-31").localeCompare(b.due || "9999-12-31")
             || a.createdAt.localeCompare(b.createdAt));
         const grid = el("div", "thb-projects__grid");
-        grid.append(this.buildProjectCard(inboxProject, today, true));
+        this.appendProjectCard(grid, inboxProject, today, true);
         for (const project of sorted) {
-            grid.append(this.buildProjectCard(project, today));
+            this.appendProjectCard(grid, project, today);
         }
         wrap.append(grid);
 
