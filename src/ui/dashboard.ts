@@ -361,10 +361,6 @@ export class DashboardView {
     private headerInstance: Record<string, any> | null = null;
     private footerInstance: Record<string, any> | null = null;
     private footerAnchor: Comment | null = null;
-    private remindWrapEl: HTMLElement | null = null;
-    private remindGearEl: HTMLButtonElement | null = null;
-    /** v0.23 桌面提醒设置浮层（v0.26 起统一收进设置弹窗，保留字段兼容旧逻辑） */
-    private reminderSettingsOpen = false;
     private summaryEl: HTMLElement | null = null;
     private summaryProps: SummaryProps | null = null;
     private summaryInstance: Record<string, any> | null = null;
@@ -634,17 +630,13 @@ export class DashboardView {
         const {signal} = this.controller;
         this.container.addEventListener("click", (event) => this.onClick(event), {signal});
         this.container.addEventListener("change", (event) => this.onChange(event), {signal});
-        // 点击浮层之外的任意位置时收起视图设置 / 提醒设置浮层
+        // 点击浮层之外的任意位置时收起视图设置浮层
         document.addEventListener("click", (event) => {
             const target = event.target as HTMLElement | null;
             if (this.viewSettingsOpen && !target?.closest(".thb-taskprefs, .thb-sortmenu")) {
                 this.viewSettingsOpen = false;
                 this.sortMenuOpen = false;
                 this.render();
-            }
-            if (this.reminderSettingsOpen && !target?.closest(".thb-remind")) {
-                this.reminderSettingsOpen = false;
-                this.renderReminderPanel();
             }
         }, {signal});
         this.tabsEl.addEventListener("click", (event) => {
@@ -725,104 +717,6 @@ export class DashboardView {
         };
         this.container.addEventListener("scroll", closeVctlMenus, true);
         window.addEventListener("resize", closeVctlMenus, {signal});
-    }
-
-    /** 构建 / 更新总览头部「桌面提醒」设置浮层（v0.23）。 */
-    private renderReminderPanel(): void {
-        const host = this.remindWrapEl;
-        if (!host) {
-            return;
-        }
-        const t = this.t;
-        host.querySelectorAll(".thb-remindpanel").forEach((node) => node.remove());
-        if (this.remindGearEl) {
-            this.remindGearEl.classList.toggle("is-open", this.reminderSettingsOpen);
-            this.remindGearEl.setAttribute("aria-expanded", this.reminderSettingsOpen ? "true" : "false");
-        }
-        if (!this.reminderSettingsOpen) {
-            return;
-        }
-        const settings = this.deps.getSettings();
-        const permission = this.deps.getDesktopPermission?.() ?? "unsupported";
-        const panel = el("div", "thb-remindpanel");
-        panel.dataset.role = "reminder-panel";
-
-        const head = el("div", "thb-remindpanel__head");
-        const titles = el("div", "thb-remindpanel__titles");
-        titles.append(
-            el("div", "thb-remindpanel__title", t("reminderPanelTitle", "桌面提醒")),
-            el("div", "thb-remindpanel__sub", t("reminderPanelSub", "每天一次 · 系统通知")),
-        );
-        const close = el("button", "thb-remindpanel__close", "×");
-        close.type = "button";
-        close.dataset.action = "reminder-settings-toggle";
-        close.title = t("reminderClose", "关闭");
-        close.setAttribute("aria-label", t("reminderClose", "关闭"));
-        head.append(titles, close);
-
-        const timeRow = el("label", "thb-remindpanel__row");
-        const timeInput = document.createElement("input");
-        timeInput.type = "time";
-        timeInput.className = "b3-text-field thb-remindpanel__time";
-        timeInput.value = settings.reminderTime;
-        timeInput.dataset.remindField = "time";
-        timeInput.step = "60";
-        timeInput.setAttribute("aria-label", t("reminderTimeLabel", "每天提醒时间"));
-        timeRow.append(el("span", "thb-remindpanel__label", t("reminderTimeLabel", "每天提醒时间")), timeInput);
-
-        const leadRow = el("label", "thb-remindpanel__row");
-        const leadSelect = document.createElement("select");
-        leadSelect.className = "b3-select thb-remindpanel__select";
-        leadSelect.dataset.remindField = "lead";
-        leadSelect.setAttribute("aria-label", t("reminderLeadLabel", "提前提醒"));
-        for (const days of [0, 1, 2, 3, 7]) {
-            const option = document.createElement("option");
-            option.value = String(days);
-            option.textContent = days === 0
-                ? t("reminderLeadSameDay", "当天")
-                : fmt(t("reminderLeadDays", "提前 {n} 天"), {n: days});
-            leadSelect.append(option);
-        }
-        leadSelect.value = String([0, 1, 2, 3, 7].includes(settings.reminderLeadDays) ? settings.reminderLeadDays : 0);
-        leadRow.append(el("span", "thb-remindpanel__label", t("reminderLeadLabel", "提前提醒")), leadSelect);
-
-        const permissionCopy = permission === "granted"
-            ? t("reminderPermGranted", "系统通知已开启")
-            : permission === "denied"
-                ? t("reminderPermDenied", "系统通知已被拒绝，请在系统设置中允许")
-                : permission === "default"
-                    ? t("reminderPermDefault", "尚未开启系统通知")
-                    : t("reminderPermUnsupported", "当前环境不支持系统通知，将用思源内提示");
-        const status = el("div", `thb-remindpanel__status is-${permission}`);
-        status.append(
-            el("span", "thb-remindpanel__dot"),
-            el("span", "thb-remindpanel__status-text", permissionCopy),
-        );
-        if (permission === "default") {
-            const allow = el("button", "thb-remindpanel__allow", t("reminderPermAllow", "开启系统通知"));
-            allow.type = "button";
-            allow.dataset.action = "reminder-request-permission";
-            status.append(allow);
-        }
-
-        const actions = el("div", "thb-remindpanel__actions");
-        const test = el("button", "b3-button b3-button--outline thb-remindpanel__test", t("reminderTest", "发送测试通知"));
-        test.type = "button";
-        test.dataset.action = "reminder-test";
-        actions.append(test);
-
-        panel.append(
-            head,
-            timeRow,
-            leadRow,
-            status,
-            actions,
-            el("div", "thb-remindpanel__hint", t(
-                "reminderHint",
-                "每天到达提醒时间后只提醒一次；提前天数按截止日期计算，已逾期任务和未打卡习惯始终包含。点击系统通知可打开任务与习惯面板。",
-            )),
-        );
-        host.append(panel);
     }
 
     /* ------------------------------------------------------------------ */
@@ -1625,16 +1519,6 @@ export class DashboardView {
                 }
                 return;
             }
-            case "reminder-settings-toggle":
-                this.reminderSettingsOpen = !this.reminderSettingsOpen;
-                if (this.reminderSettingsOpen) {
-                    this.viewSettingsOpen = false;
-                    this.sortMenuOpen = false;
-                    this.viewManageOpen = false;
-                    this.render();
-                }
-                this.renderReminderPanel();
-                return;
             case "reminder-test":
                 void this.deps.testDesktopNotification?.();
                 return;
@@ -1657,10 +1541,6 @@ export class DashboardView {
                     this.sortMenuOpen = false;
                 } else {
                     this.sortMenuOpen = false;
-                }
-                if (this.viewSettingsOpen && this.reminderSettingsOpen) {
-                    this.reminderSettingsOpen = false;
-                    this.renderReminderPanel();
                 }
                 this.render();
                 return;
@@ -1704,10 +1584,6 @@ export class DashboardView {
                 if (this.sortMenuOpen) {
                     this.viewManageOpen = false;
                     this.viewSettingsOpen = true;
-                    if (this.reminderSettingsOpen) {
-                        this.reminderSettingsOpen = false;
-                        this.renderReminderPanel();
-                    }
                 }
                 this.render();
                 return;
@@ -1781,10 +1657,6 @@ export class DashboardView {
                 if (this.viewManageOpen) {
                     this.sortMenuOpen = false;
                     this.viewSettingsOpen = false;
-                    if (this.reminderSettingsOpen) {
-                        this.reminderSettingsOpen = false;
-                        this.renderReminderPanel();
-                    }
                 }
                 this.render();
                 return;
@@ -5062,7 +4934,6 @@ export class DashboardView {
         this.lastTabByGroup[TAB_GROUP[tab]] = tab;
         this.todayPickerOpen = false;
         this.sortMenuOpen = false;
-        this.reminderSettingsOpen = false;
         if (this.listEl) {
             this.listEl.scrollTop = 0;
         }
