@@ -1,0 +1,26 @@
+{
+  "name": "task-habit-block",
+  "version": "0.45.3",
+  "private": true,
+  "type": "module",
+  "description": "SiYuan plugin: a task and habit custom block where every setting can be edited directly on the card through inline popovers and inline subtask panels (title, due date, priority, estimate, repeat rule, tags, quantity target, Pomodoro plan and per-subtask settings) without opening a separate edit form, plus repeat rules, streaks, today/week dashboards, reports, quantity habits, AI review, subtasks with their own due date, priority, estimate, tags and notes (completing all subtasks auto-completes the parent task), a cloud-hosted ICS calendar subscription feed (SiYuan built-in S3, plus custom Alibaba Cloud OSS / Tencent Cloud COS / S3-compatible storage), an Inbox for frictionless task capture (quick capture input plus selected document text to task), a Pomodoro focus timer with floating dock, per-task focus plan/length inside each block, per-subtask Pomodoro focus (assign a Pomodoro to a specific subtask with its own plan, session length and accumulated focus stats, from the card or the Pomodoro panel), and task focus stats, project management (projects with color, status, deadline, description and milestones; task cards pick a project in an inline bubble; a Projects dashboard tab shows completion progress, overdue risks, focus stats, milestones, linked tasks with quick check-off and quick-add, pause/resume and delete with tasks kept), and an Open API / MCP integration that lets SiYuan AI and external agents (e.g. Zcode) read and operate task and habit blocks (including task projectId). Since v0.28, scheduled auto upload refreshes the ICS feed and public link at a configurable interval.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "node ./scripts/clean.mjs && cross-env NODE_ENV=production vite build && cross-env NODE_ENV=production vite build --config vite.kernel.config.ts",
+    "package": "node ./scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "cross-env": "^10.1.0",
+    "siyuan": "1.2.9",
+    "tsx": "^4.20.6",
+    "typescript": "^6.0.3",
+    "vite": "^8.2.4",
+    "vite-plugin-static-copy": "^4.1.1"
+  }
+}

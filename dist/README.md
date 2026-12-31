@@ -1,0 +1,161 @@
+# Task & Habit Block
+
+A task and habit manager for SiYuan Note: put interactive task cards and habit check-in cards right inside your documents, then manage everything from one dashboard.
+
+> In short: **tasks can live in documents or only inside the plugin; habits take one click a day; everything rolls up into one dashboard.**
+
+## What You Can Do
+
+- **Task cards**: due dates, priorities, tags, estimates, subtasks, repeat rules, postpone / skip — all editable on the card.
+- **Habit cards**: daily / weekly / monthly / N-times-per-week / N-times-per-month schedules, streaks, heatmaps, pause, skip, and quantity habits (e.g. drink 2000 ml).
+- **Dashboard**: four main tabs — Today / Tasks / Habits / Review — with Inbox, seven task views, projects, reports and AI review.
+- **Focus timer**: Pomodoro with task binding or free focus; closing the dialog keeps the timer running and shows a mini capsule.
+- **Reminders**: desktop system notifications and daily Feishu bot push.
+
+## Quick Start
+
+1. Enable **Task & Habit Block** in SiYuan `Settings → Marketplace`.
+2. Click the **Task & Habit** icon in the top bar to open the dashboard.
+3. In a document, type `/task` or `/habit` to insert a card. You can also use **+ Quick Add** in the dashboard, or capture a sentence in `Tasks → Inbox`.
+4. Open **Today** every day to see key tasks and habits; click **🍅 Focus** when you are ready to concentrate.
+
+## Navigation
+
+| Main tab | What it is for |
+| --- | --- |
+| **Today** | Today's progress, focus summary, key tasks, tasks due today, overdue tasks, and today's habits. |
+| **Tasks** | Inbox / All Tasks / Projects. All Tasks offers seven views: List, Board, Matrix, Calendar, Timeline, Table and Week, with filters, search, grouping and multi-sort. |
+| **Habits** | Streaks, best streak, monthly completion, this week's check-in dots and a 12-week heatmap. |
+| **Review** | Reports / AI Review: completion rates, workload, trends, project and habit stats, plus generated review summaries. |
+
+Top-right shortcuts:
+
+- **+ Quick Add**: quickly create a task or habit, either in a document or only in plugin data.
+- **🍅 Focus**: open the focus dialog.
+- **Refresh**: reload task and habit data.
+- **⚙ Settings**: manage reminders, bot push and Pomodoro in one place.
+
+## Core Features
+
+### Task Cards
+
+- **Edit directly on the card**: click the title, due date, priority, tags, estimate or repeat badge to edit — no separate form needed.
+- **Status**: one-off tasks support To Do / In Progress / Done / Cancelled; tick the circle to complete.
+- **Subtasks**: add and tick them inline. Each subtask can have its own due date, priority, estimate, tags, notes and Pomodoro settings. Completing all subtasks completes the parent.
+- **Repeat**: daily, every N days, weekly, every N weeks, monthly, every N months. Completing an occurrence advances to the next and records history.
+- **Postpone & skip**: postpone by 1 day / 1 week / 1 month or a custom date; repeating tasks can skip one occurrence without counting as done or overdue.
+- **Estimate**: enter estimated minutes and see workload totals in Today, Week view and reports.
+- **Source-aware**: document tasks can jump back to their source block; local tasks stay only in plugin data.
+
+### Habit Cards
+
+- **Schedules**: daily / every N days, selected weekdays / every N weeks, N times per week, selected day of month / every N months, N times per month.
+- **One-click check-in**: tap the circle to check in or undo. A missed day does not break the streak by itself.
+- **Skip & pause**: skip today or pause for a while; skipped and paused days do not count as missed.
+- **Quantity habits**: set a target and unit (e.g. `2000 ml`, `30 pages`), then use − / + to record progress. Reaching the target checks in automatically.
+- **Stats & history**: streak, best streak, monthly completion, weekly dots, 12-week heatmap and recent activity history.
+
+### Views, Filters & Projects
+
+- **Seven task views**: List / Board / Matrix / Calendar / Timeline / Table / Week. All views share the same data and update in real time.
+- **Grouping & sorting**: group by project; sort by smart order, due date, priority, status, project, estimate, created date or title, and chain multiple sort conditions.
+- **This Week**: jump into Week view from All Tasks, drag cards across days to reschedule, and add tasks per day.
+- **In-document task view block**: type `/task view` in a document to embed the same task set; switching views does not duplicate data.
+- **Projects**: link tasks to projects and manage color, status, deadline, description and milestones. View progress, overdue tasks, estimates and focus stats.
+- **Manage views**: hide or re-enable views you do not use in both the dashboard and embedded blocks.
+
+### Focus Timer
+
+- Click **🍅 Focus** in the top bar or the Focus button on a task card / row.
+- Bind a task (pre-filled from the current task) or choose free focus.
+- The dialog shows a ring countdown, cycle progress, Start / Pause / Skip / Stop, today's goal, focus minutes and Pomodoro count.
+- Closing the dialog keeps the timer running. A mini capsule at bottom-right shows remaining time with Pause / Stop; click it to reopen.
+- Switching main tabs does not interrupt the timer. Pomodoro settings live in **⚙ Settings → Pomodoro**.
+
+## Settings & Reminders
+
+Click **⚙ Settings** in the top-right. All sections are in one scrollable window:
+
+| Section | Contents |
+| --- | --- |
+| **Reminders** | Desktop reminder switch, daily time, lead days, notification permission check, send test notification. |
+| **Bot Push** | Feishu custom bot Webhook, optional signing Secret, daily time, lead minutes, task due / overdue / habit check-in switches, send test message. |
+| **Pomodoro** | Focus length, short break, long break, long-break interval, daily goal, auto-start next phase, sound and phase notifications. |
+
+The **Save Settings** button stays pinned at the bottom of the dialog.
+
+### Desktop Notifications
+
+At the scheduled time, system notifications remind you about:
+
+- Tasks due today
+- Overdue tasks
+- Tasks due in the next N days
+- Active habits not yet checked in today
+
+Clicking a system notification opens the dashboard. If system notifications are unavailable or denied, the plugin falls back to an in-app notice.
+
+### Feishu Bot Push
+
+Use this when you want daily task and habit summaries in a Feishu group, including on your phone.
+
+**First-time setup:**
+
+1. Open a Feishu group → Settings → Group Bots → Add Bot → **Custom Bot**.
+2. Name the bot, then copy the **Webhook URL**.
+3. For signing verification, enable it and copy the **Secret**.
+4. In SiYuan, open **⚙ Settings → Bot Push** and fill in the Webhook (and optional Secret).
+5. Set the daily reminder time, lead minutes and which items to include.
+6. Click **Send Test Message**. Once the group receives it, click **Save Settings**.
+
+**What gets pushed:**
+
+- A Feishu interactive card with task title, due date, priority, estimate, tags, project, overdue days and unchecked habits.
+- Document tasks include a `siyuan://blocks/...` link back to the source block.
+- At most one push per day; skipped when there is nothing to remind; failed sends retry after 5 minutes.
+
+**Example:** reminder time `09:00` with `15` lead minutes sends at `08:45` each day.
+
+## Data & Privacy
+
+- **Document tasks / habits**: stored in the custom block's `content`, so they sync, back up and export with your SiYuan documents.
+- **Local tasks**: when "do not write to document" is checked, tasks are stored only in the current workspace's plugin data, never inserted into documents.
+- **Settings & secrets**: Feishu Webhook, signing Secret, saved filters and view preferences stay in the current workspace's plugin settings and are not synced with documents. Do not share config files containing bot credentials.
+- **History**: each card keeps the latest 500 activity records.
+- **Legacy ICS config**: current versions use Feishu bot push. The old calendar subscription / OSS / S3 / cloud storage settings are no longer shown or uploaded, and existing task and habit data is unaffected.
+
+## FAQ
+
+**Why isn't a task showing in Inbox?**
+
+Inbox only holds lightweight items that are open, have no due date, no tags and no repeat rule. Adding a date, project or tag moves the item out of Inbox automatically.
+
+**What is the difference between local tasks and document tasks?**
+
+Document tasks are written into SiYuan documents and sync with them. Local tasks live only in plugin data, keeping documents clean, but they do not travel automatically to another workspace.
+
+**I did not receive a Feishu message. What should I check?**
+
+Check that the bot is still in the group, the Webhook is correct, daily auto-push is enabled, the reminder time and lead minutes are right, and there are tasks due / overdue or unchecked habits today. Use **Send Test Message** to verify quickly.
+
+**It says kernel proxy sending failed. What is that?**
+
+Usually a stale proxy environment variable (for example `HTTP_PROXY=http://127.0.0.1:7897`) is left on the machine while the proxy app is not running. Remove the stale environment variable, or choose a direct connection in SiYuan's network settings and restart SiYuan. The plugin tries a direct connection to Feishu first and only falls back to the kernel proxy when needed.
+
+**Why are desktop notifications not appearing?**
+
+Make sure SiYuan is running, system notification permission is allowed, and desktop reminders are enabled in Settings. Browser desktop users also need to grant notification permission. When system notifications are unavailable, the plugin falls back to an in-app notice.
+
+**How do I insert a task or habit in a document?**
+
+Type `/task`, `/habit` or `/task view` in a document, or use the command palette to search for "Insert Task Block", "Insert Habit Block" or "Insert Task View Block".
+
+## Installation & Updates
+
+- **From Marketplace**: search for **Task & Habit Block** in SiYuan `Settings → Marketplace`.
+- **Manual install**: unzip `package.zip` into `<workspace>/data/plugins/task-habit-block/`, restart SiYuan, then enable it in `Settings → Marketplace → Downloaded`.
+- **Updates**: overwrite-install and restart SiYuan, or toggle the plugin off and on once. Task and habit data stay in documents or workspace data, so updates do not erase them.
+
+## License
+
+MIT License
