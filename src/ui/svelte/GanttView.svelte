@@ -1,14 +1,20 @@
 <script lang="ts">
 import type {GanttBar, GanttLink, GanttModel} from "../../core/gantt";
+import {addDays, type ISODate} from "../../core/date";
 import {fmt, statusText, type TFunc} from "../labels";
 
 interface Props {
     model: GanttModel;
     t: TFunc;
+    onReschedule?: (id: string, patch: {start?: ISODate; due?: ISODate}) => void;
+    onResolveConflicts?: () => void;
 }
 
-let {model, t}: Props = $props();
+let {model, t, onReschedule, onResolveConflicts}: Props = $props();
 let scrollEl: HTMLDivElement | undefined = $state();
+let drag = $state<{id: string; mode: "move" | "start" | "end"; delta: number} | null>(null);
+let dragOriginX = 0;
+let suppressClickId: string | null = null;
 
 const timelineWidth = $derived(model.days.length * model.dayWidth);
 const bodyHeight = $derived(model.bars.length * model.rowHeight);
@@ -23,6 +29,114 @@ const weekdayLabel = (weekday: number): string =>
 const rangeText = (start: string, end: string): string => (start === end ? start : `${start} → ${end}`);
 
 const barWidth = (bar: GanttBar): number => Math.max(14, bar.span * model.dayWidth - 4);
+
+const dragDeltaFor = (bar: GanttBar): number => (drag?.id === bar.id ? drag.delta : 0);
+
+const previewLeft = (bar: GanttBar): number => (bar.startOffset + dragDeltaFor(bar)) * model.dayWidth + 2;
+
+const previewWidth = (bar: GanttBar): number => {
+    const delta = dragDeltaFor(bar);
+    if (drag?.id === bar.id && drag.mode === "start") {
+        return Math.max(14, (bar.span - delta) * model.dayWidth - 4);
+    }
+    if (drag?.id === bar.id && drag.mode === "end") {
+        return Math.max(14, (bar.span + delta) * model.dayWidth - 4);
+    }
+    return barWidth(bar);
+};
+
+const onBarPointerDown = (event: PointerEvent, bar: GanttBar): void => {
+    if (event.button !== 0 || !onReschedule) {
+        return;
+    }
+    const target = event.target as HTMLElement | null;
+    const handle = target?.closest<HTMLElement>("[data-gantt-handle]");
+    const handleMode = handle?.dataset.ganttHandle;
+    const mode = handleMode === "start" || handleMode === "end" ? handleMode : "move";
+    event.preventDefault();
+    event.stopPropagation();
+    const element = event.currentTarget as HTMLElement;
+    try {
+        element.setPointerCapture(event.pointerId);
+    } catch {
+        // 合成事件或已释放指针时忽略捕获失败
+    }
+    dragOriginX = event.clientX;
+    drag = {id: bar.id, mode, delta: 0};
+};
+
+const onBarPointerMove = (event: PointerEvent, bar: GanttBar): void => {
+    if (!drag || drag.id !== bar.id) {
+        return;
+    }
+    const rawDelta = Math.round((event.clientX - dragOriginX) / model.dayWidth);
+    let delta = rawDelta;
+    if (drag.mode === "start") {
+        delta = Math.min(bar.span - 1, rawDelta);
+    } else if (drag.mode === "end") {
+        delta = Math.max(-(bar.span - 1), rawDelta);
+    }
+    if (delta !== drag.delta) {
+        drag = {...drag, delta};
+    }
+};
+
+const onBarPointerUp = (event: PointerEvent, bar: GanttBar): void => {
+    if (!drag || drag.id !== bar.id) {
+        return;
+    }
+    const current = drag;
+    drag = null;
+    const element = event.currentTarget as HTMLElement;
+    try {
+        if (element.hasPointerCapture(event.pointerId)) {
+            element.releasePointerCapture(event.pointerId);
+        }
+    } catch {
+        // 忽略释放捕获失败
+    }
+    if (current.delta === 0 || !onReschedule) {
+        return;
+    }
+    suppressClickId = bar.id;
+    setTimeout(() => {
+        if (suppressClickId === bar.id) {
+            suppressClickId = null;
+        }
+    }, 0);
+    const shiftedStart = addDays(bar.start as ISODate, current.delta);
+    const shiftedEnd = addDays(bar.end as ISODate, current.delta);
+    if (current.mode === "move") {
+        const patch: {start?: ISODate; due?: ISODate} = {};
+        if (bar.hasStart) {
+            patch.start = shiftedStart;
+        }
+        if (bar.hasDue) {
+            patch.due = shiftedEnd;
+        }
+        if (patch.start !== undefined || patch.due !== undefined) {
+            onReschedule(bar.id, patch);
+        }
+        return;
+    }
+    if (current.mode === "start") {
+        onReschedule(bar.id, {start: shiftedStart, due: bar.end as ISODate});
+    } else {
+        onReschedule(bar.id, {start: bar.start as ISODate, due: shiftedEnd});
+    }
+};
+
+const onBarPointerCancel = (): void => {
+    drag = null;
+};
+
+const onBarClick = (event: MouseEvent, id: string): void => {
+    if (suppressClickId === id) {
+        event.preventDefault();
+        event.stopPropagation();
+        suppressClickId = null;
+    }
+};
 
 const progressWidth = (bar: GanttBar): string => {
     if (bar.status === "done") {
@@ -80,7 +194,7 @@ const scrollToToday = (): void => {
                     conflicts: model.conflictCount,
                 })}
             </span>
-            <span class="thb-gantt__hint">{t("ganttHint", "点击任务编辑日期，点击「依赖」设置前置任务")}</span>
+            <span class="thb-gantt__hint">{t("ganttHint", "点击任务编辑日期；拖动任务条调整日期，拖动两端改工期")}</span>
         </div>
         <div class="thb-gantt__legend" aria-hidden="true">
             <span class="thb-gantt__legend-item"><i class="thb-gantt__dot is-active"></i>{t("ganttLegendTask", "任务")}</span>
@@ -94,6 +208,14 @@ const scrollToToday = (): void => {
         </div>
         {#if model.bars.length > 0}
             <div class="thb-gantt__toolbar-end">
+                {#if model.conflictCount > 0 && onResolveConflicts}
+                    <button
+                        class="thb-gantt__resolve-btn"
+                        type="button"
+                        title={t("ganttResolveConflictsTitle", "按前置任务的结束日期自动顺延所有冲突的后续任务")}
+                        onclick={onResolveConflicts}
+                    >⏭ {t("ganttResolveConflicts", "顺延冲突任务")}</button>
+                {/if}
                 <span class="thb-gantt__range">{model.rangeStart} – {model.rangeEnd}</span>
                 <button
                     class="thb-gantt__today-btn"
@@ -211,17 +333,24 @@ const scrollToToday = (): void => {
                             </div>
                             <div class="thb-gantt__track" style={`width:${timelineWidth}px`}>
                                 <button
-                                    class={`thb-gantt__bar${bar.overdue ? " is-overdue" : ""}`}
+                                    class={`thb-gantt__bar${bar.overdue ? " is-overdue" : ""}${drag?.id === bar.id ? " is-dragging" : ""}`}
                                     type="button"
                                     data-action="gantt-edit-task"
                                     data-id={bar.id}
-                                    title={barTitle(bar)}
-                                    style={`left:${bar.startOffset * model.dayWidth + 2}px;width:${barWidth(bar)}px`}
+                                    title={`${barTitle(bar)} · ${t("ganttDragHint", "拖动调整日期，拖动两端改工期")}`}
+                                    style={`left:${previewLeft(bar)}px;width:${previewWidth(bar)}px`}
+                                    onclick={(event) => onBarClick(event, bar.id)}
+                                    onpointerdown={(event) => onBarPointerDown(event, bar)}
+                                    onpointermove={(event) => onBarPointerMove(event, bar)}
+                                    onpointerup={(event) => onBarPointerUp(event, bar)}
+                                    onpointercancel={onBarPointerCancel}
                                 >
+                                    <span class="thb-gantt__handle thb-gantt__handle--start" data-gantt-handle="start" aria-hidden="true" onclick={(event) => event.stopPropagation()}></span>
                                     <span class="thb-gantt__bar-progress" style={`width:${progressWidth(bar)}`}></span>
-                                    {#if barWidth(bar) >= 74}
+                                    {#if previewWidth(bar) >= 74}
                                         <span class="thb-gantt__bar-text">{bar.title || t("unnamedTask", "未命名任务")}</span>
                                     {/if}
+                                    <span class="thb-gantt__handle thb-gantt__handle--end" data-gantt-handle="end" aria-hidden="true" onclick={(event) => event.stopPropagation()}></span>
                                 </button>
                             </div>
                         </div>

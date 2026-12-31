@@ -260,6 +260,27 @@ export const isBackfillableHabitDate = (data: ThData, date: string, today: ISODa
     return true;
 };
 
+/** 最近可补卡的日期，按由近到远排序；用于补卡弹窗和习惯卡片的快捷日期。 */
+export const recentBackfillableHabitDates = (
+    data: ThData,
+    today: ISODate = todayISO(),
+    limit = 14,
+    lookbackDays = 60,
+): ISODate[] => {
+    const result: ISODate[] = [];
+    if (data.kind !== "habit" || !data.repeat || limit <= 0) {
+        return result;
+    }
+    const maxLookback = Math.max(1, lookbackDays);
+    for (let offset = 1; offset <= maxLookback && result.length < limit; offset++) {
+        const date = addDays(today, -offset);
+        if (isBackfillableHabitDate(data, date, today)) {
+            result.push(date);
+        }
+    }
+    return result;
+};
+
 /**
  * 习惯补卡：把过去某一天记为已完成（数量型习惯按目标值补满）。
  * 固定日程只能补当天有安排的日期；按次数习惯任意非暂停日均可补。

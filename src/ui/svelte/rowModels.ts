@@ -9,6 +9,7 @@ import {
     taskStatus,
 } from "../../core/actions";
 import type {ISODate} from "../../core/date";
+import type {DependencyBadgeSummary} from "../../core/dependencies";
 import {
     isPausedOn,
     isQuantityHabit,
@@ -72,6 +73,7 @@ export interface TaskRowView {
     mainHint: string;
     mainTitle: string;
     projectBadge: BadgeView | null;
+    dependencyBadge: BadgeView | null;
     bodyBadges: BadgeView[];
     metaBadges: BadgeView[];
     showStatusMenu: boolean;
@@ -132,6 +134,26 @@ const makeBadge = (className: string, text: string, title = ""): BadgeView => ({
     title,
 });
 
+const dependencyBadgeView = (info: DependencyBadgeSummary | undefined, t: TFunc): BadgeView | null => {
+    if (!info || info.total <= 0) {
+        return null;
+    }
+    if (info.blocked > 0) {
+        return makeBadge(
+            "thb-badge--dependency is-blocked",
+            `⏳ ${fmt(t("dependencyBlockedBadge", "等待 {n} 个前置"), {n: info.blocked})}`,
+            fmt(t("dependencyBlockedTitle", "等待前置：{titles}"), {
+                titles: info.blockedTitles.join("、") || info.titles.join("、"),
+            }),
+        );
+    }
+    return makeBadge(
+        "thb-badge--dependency",
+        `🔗 ${fmt(t("dependencyCountBadge", "{n} 个前置"), {n: info.total})}`,
+        fmt(t("dependencyBadgeTitle", "前置任务：{titles}"), {titles: info.titles.join("、")}),
+    );
+};
+
 const STATUSES: ThTaskStatus[] = ["todo", "doing", "done", "cancelled"];
 
 const mainHint = (row: RowLike, t: TFunc): string => row.storage === "standalone"
@@ -165,6 +187,7 @@ export function buildTaskRowView(
     project: ThProject | null,
     hideProject: boolean,
     t: TFunc,
+    depInfo?: DependencyBadgeSummary,
 ): TaskRowView {
     const data = row.data;
     const checked = isChecked(data, today);
@@ -261,6 +284,7 @@ export function buildTaskRowView(
                 title: fmt(t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: project.title}),
             }
             : null,
+        dependencyBadge: dependencyBadgeView(depInfo, t),
         bodyBadges,
         metaBadges,
         showStatusMenu: !data.repeat,
@@ -308,6 +332,7 @@ export interface TaskCardView {
     mainHint: string;
     badges: BadgeView[];
     projectBadge: BadgeView | null;
+    dependencyBadge: BadgeView | null;
     showStatusMenu: boolean;
     statusStaticText: string;
     statusMenuClass: string;
@@ -340,6 +365,7 @@ export function buildTaskCardView(
     draggable: boolean,
     weekMode: boolean,
     t: TFunc,
+    depInfo?: DependencyBadgeSummary,
 ): TaskCardView {
     const data = row.data;
     const checked = isChecked(data, today);
@@ -417,6 +443,7 @@ export function buildTaskCardView(
                 title: fmt(t("projectParentBadgeTitle", "来自项目：{title}（点击查看父项目）"), {title: project.title}),
             }
             : null,
+        dependencyBadge: dependencyBadgeView(depInfo, t),
         showStatusMenu: !data.repeat,
         statusStaticText: data.repeat ? `🔁 ${repeatText(data.repeat, t)}` : "",
         statusMenuClass: `thb-statusmenu thb-vctlmenu thb-statusmenu--${status}`,
@@ -486,6 +513,7 @@ export interface TaskTableRowView {
         title: string;
         projectId: string;
     } | null;
+    dependencyBadge: BadgeView | null;
     estimateText: string;
     tagsText: string;
     sourceClass: string;
@@ -499,13 +527,14 @@ export function buildTaskTableRowView(
     busy: boolean,
     project: ThProject | null,
     t: TFunc,
+    depInfo?: DependencyBadgeSummary,
 ): TaskTableRowView {
     const data = row.data;
     const checked = isChecked(data, today);
     const pending = isTaskPending(data, today);
     const cancelled = isTaskCancelled(data);
     const overdue = pending && Boolean(data.due) && (data.due as string) < today;
-    const card = buildTaskCardView(row, today, busy, project, false, false, t);
+    const card = buildTaskCardView(row, today, busy, project, false, false, t, depInfo);
     const source = sourceInfo(row, t);
     return {
         row,
@@ -543,6 +572,7 @@ export function buildTaskTableRowView(
                 projectId: project.id,
             }
             : null,
+        dependencyBadge: card.dependencyBadge,
         estimateText: data.estimate && data.estimate > 0 ? minutesText(data.estimate, t) : "—",
         tagsText: data.tags && data.tags.length > 0 ? data.tags.map((tag) => `#${tag}`).join(" ") : "—",
         sourceClass: source.className,
@@ -580,6 +610,23 @@ export function buildHabitRowView(
     ));
     metaBadges.push(makeBadge("", bestStreakText(rule, best, t)));
     metaBadges.push(makeBadge("", fmt(t("habitMonth", "本月 {done}/{total}"), {done: month.done, total: month.expected})));
+    const week = currentWeek(today);
+    const skips = new Set(data.skips ?? []);
+    const missedWeek = week.filter((date) =>
+        date < today
+        && !history.has(date)
+        && !isPausedOn(data.pauses, date)
+        && !skips.has(date)
+        && isScheduledOn(rule, date, anchor));
+    if (missedWeek.length > 0) {
+        metaBadges.push(makeBadge(
+            "thb-badge--missed",
+            fmt(t("habitWeekMissedBadge", "本周漏卡 {n} 天"), {n: missedWeek.length}),
+            fmt(t("habitWeekMissedTitle", "漏卡日期：{dates}"), {
+                dates: missedWeek.map((date) => date.slice(5)).join("、"),
+            }),
+        ));
+    }
     if (isQuantityHabit(data) && data.quantity) {
         const actual = data.values?.[today] ?? 0;
         metaBadges.push(makeBadge("thb-badge--quantity", `🎯 ${quantityText(data.quantity, actual)}`));
@@ -593,8 +640,6 @@ export function buildHabitRowView(
     }
 
     const names = weekdayNames(t);
-    const week = currentWeek(today);
-    const skips = new Set(data.skips ?? []);
     const weekCells: WeekCellView[] = week.map((date, index) => {
         const cellClasses = ["thb-week__cell"];
         if (date === today) {
@@ -604,20 +649,30 @@ export function buildHabitRowView(
             cellClasses.push("is-future");
         }
         const dotClasses = ["thb-dot"];
+        let cellTitle = date;
         if (history.has(date)) {
             dotClasses.push("is-done");
+            cellTitle = fmt(t("habitCellDone", "{date} · 已打卡"), {date});
         } else if (isPausedOn(data.pauses, date)) {
             dotClasses.push("is-paused");
+            cellTitle = fmt(t("habitCellPaused", "{date} · 暂停"), {date});
         } else if (skips.has(date)) {
             dotClasses.push("is-skipped");
+            cellTitle = fmt(t("habitCellSkipped", "{date} · 已跳过"), {date});
         } else if (isScheduledOn(rule, date, anchor)) {
-            dotClasses.push("is-scheduled");
+            if (date < today) {
+                dotClasses.push("is-missed");
+                cellTitle = fmt(t("habitCellMissed", "{date} · 漏卡"), {date});
+            } else {
+                dotClasses.push("is-scheduled");
+                cellTitle = fmt(t("habitCellScheduled", "{date} · 待打卡"), {date});
+            }
         } else {
             dotClasses.push("is-off");
         }
         return {
             className: cellClasses.join(" "),
-            title: date,
+            title: cellTitle,
             weekday: names[index] ?? "",
             dotClass: dotClasses.join(" "),
         };

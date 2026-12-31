@@ -19,11 +19,21 @@ export interface PostponeCustomView {
     confirmLabel: string;
 }
 
+export interface BackfillQuickDateView {
+    date: string;
+    dateShort: string;
+    weekday: string;
+    title: string;
+}
+
 export interface BackfillModalView {
     title: string;
     hint: string;
     dateLabel: string;
     dateValue: string;
+    quickLabel: string;
+    quickEmpty: string;
+    quickDates: BackfillQuickDateView[];
     minDate: string;
     maxDate: string;
     rangeError: string;

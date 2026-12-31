@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {ThProject} from "../../core/projects";
+import type {DependencyBadgeSummary} from "../../core/dependencies";
 import type {TFunc} from "../labels";
 import {ICON_TRASH} from "../icons";
 import {buildTaskRowView, type RowLike} from "./rowModels";
@@ -12,10 +13,11 @@ interface Props {
     project: ThProject | null;
     hideProject: boolean;
     t: TFunc;
+    depInfo?: DependencyBadgeSummary;
 }
 
-let {row, today, selected, busy, project, hideProject, t}: Props = $props();
-const vm = $derived(buildTaskRowView(row, today, selected, busy, project, hideProject, t));
+let {row, today, selected, busy, project, hideProject, t, depInfo}: Props = $props();
+const vm = $derived(buildTaskRowView(row, today, selected, busy, project, hideProject, t, depInfo));
 </script>
 
 <div class={vm.rootClass}>
@@ -46,7 +48,7 @@ const vm = $derived(buildTaskRowView(row, today, selected, busy, project, hidePr
 
     <div class="thb-dash__main" data-action="open" data-id={row.id} title={vm.mainHint}>
         <div class="thb-dash__name">{vm.mainTitle}</div>
-        {#if vm.projectBadge || vm.bodyBadges.length > 0}
+        {#if vm.projectBadge || vm.dependencyBadge || vm.bodyBadges.length > 0}
             <div class="thb-dash__meta thb-dash__meta--body">
                 {#if vm.projectBadge}
                     <button
@@ -56,6 +58,15 @@ const vm = $derived(buildTaskRowView(row, today, selected, busy, project, hidePr
                         data-project-id={project?.id}
                         title={vm.projectBadge.title}
                     >{vm.projectBadge.text}</button>
+                {/if}
+                {#if vm.dependencyBadge}
+                    <button
+                        class={vm.dependencyBadge.className}
+                        type="button"
+                        data-action="deps-edit"
+                        data-id={row.id}
+                        title={vm.dependencyBadge.title}
+                    >{vm.dependencyBadge.text}</button>
                 {/if}
                 {#each vm.bodyBadges as item}
                     <span class={item.className} title={item.title || undefined}>{item.text}</span>

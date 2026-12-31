@@ -1,5 +1,6 @@
 <script lang="ts">
 import {taskProject, type ThProject} from "../../core/projects";
+import type {DependencyBadgeSummary} from "../../core/dependencies";
 import type {TFunc} from "../labels";
 import ProjectGroupHead from "./ProjectGroupHead.svelte";
 import TaskCard from "./TaskCard.svelte";
@@ -11,9 +12,10 @@ interface Props {
     today: string;
     busyIds: string[];
     t: TFunc;
+    depBadges?: Record<string, DependencyBadgeSummary>;
 }
 
-let {model, projects, today, busyIds, t}: Props = $props();
+let {model, projects, today, busyIds, t, depBadges = {}}: Props = $props();
 </script>
 
 <section class="thb-cal">
@@ -118,6 +120,7 @@ let {model, projects, today, busyIds, t}: Props = $props();
                             {today}
                             busy={busyIds.includes(row.id)}
                             project={taskProject(row.data, projects) ?? null}
+                            depInfo={depBadges[row.id]}
                             {t}
                         />
                     {/each}
@@ -131,6 +134,7 @@ let {model, projects, today, busyIds, t}: Props = $props();
                         {today}
                         busy={busyIds.includes(row.id)}
                         project={taskProject(row.data, projects) ?? null}
+                            depInfo={depBadges[row.id]}
                         {t}
                     />
                 {/each}
@@ -154,6 +158,7 @@ let {model, projects, today, busyIds, t}: Props = $props();
                                 {today}
                                 busy={busyIds.includes(row.id)}
                                 project={taskProject(row.data, projects) ?? null}
+                            depInfo={depBadges[row.id]}
                                 {t}
                             />
                         {/each}
@@ -167,6 +172,7 @@ let {model, projects, today, busyIds, t}: Props = $props();
                             {today}
                             busy={busyIds.includes(row.id)}
                             project={taskProject(row.data, projects) ?? null}
+                            depInfo={depBadges[row.id]}
                             {t}
                         />
                     {/each}

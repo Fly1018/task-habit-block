@@ -13,6 +13,7 @@ import {
     logHabitValue,
     parseTagsInput,
     postponeTask,
+    recentBackfillableHabitDates,
     setTaskStatus,
     skipCurrent,
     subtaskProgress,
@@ -98,6 +99,7 @@ const paused = $derived(isHabitPaused(data, today));
 const skippedToday = $derived(isSkippedOn(data, today));
 const backfillValid = $derived(isBackfillableHabitDate(data, backfillDate, today));
 const backfillMin = $derived(data.created || anchorOf(data, today));
+const backfillQuick = $derived(data.kind === "habit" ? recentBackfillableHabitDates(data, today, 8) : []);
 const repeating = $derived(data.kind === "task" && Boolean(data.repeat));
 const status = $derived(data.kind === "task" ? taskStatus(data) : undefined);
 const pending = $derived(isTaskPending(data, today));
@@ -240,7 +242,7 @@ function editableTitle(base: string): string {
 
 function toggleBackfill(): void {
     backfillOpen = !backfillOpen;
-    backfillDate = addDays(today, -1);
+    backfillDate = recentBackfillableHabitDates(data, today, 8)[0] ?? addDays(today, -1);
 }
 
 function submitBackfill(): void {
@@ -967,6 +969,22 @@ function addSubtaskKeydown(event: KeyboardEvent): void {
                     </div>
                     {#if data.kind === "habit" && backfillOpen}
                         <div class="thb-card__backfill">
+                            {#if backfillQuick.length > 0}
+                                <div class="thb-backfill__quick thb-backfill__quick--compact">
+                                    {#each backfillQuick as date (date)}
+                                        <button
+                                            class={`thb-backfill__quick-item${backfillDate === date ? " is-active" : ""}`}
+                                            type="button"
+                                            data-backfill-quick={date}
+                                            title={date}
+                                            aria-pressed={backfillDate === date ? "true" : "false"}
+                                            onclick={() => (backfillDate = date)}
+                                        >
+                                            <span class="thb-backfill__quick-date">{date.slice(5)}</span>
+                                        </button>
+                                    {/each}
+                                </div>
+                            {/if}
                             <input
                                 type="date"
                                 class="b3-text-field thb-input thb-backfill__date"

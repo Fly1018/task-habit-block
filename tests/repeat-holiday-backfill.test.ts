@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {describe, it} from "node:test";
-import {backfillHabit, isBackfillableHabitDate} from "../src/core/actions";
+import {backfillHabit, isBackfillableHabitDate, recentBackfillableHabitDates} from "../src/core/actions";
 import {isCNHoliday, isCNMakeupWorkday, isCNWorkday, hasCNHolidayData} from "../src/core/holidays";
 import {logText, repeatText} from "../src/ui/labels";
 import {normalizeData, normalizeRepeat, type ThData} from "../src/core/model";
@@ -200,6 +200,22 @@ describe("习惯补卡", () => {
         assert.equal(isBackfillableHabitDate(habit, "2026-12-29", TODAY), true);
         const next = backfillHabit(habit, "2026-12-29", TODAY);
         assert.deepEqual(next.history, ["2026-12-29"]);
+    });
+
+    it("最近可补日期按由近到远返回，跳过已打卡与非日程日", () => {
+        const checked = makeHabit({history: ["2026-12-30", "2026-12-29"]});
+        assert.deepEqual(recentBackfillableHabitDates(checked, TODAY, 3), [
+            "2026-12-28",
+            "2026-12-27",
+            "2026-12-26",
+        ]);
+        const weekly = makeHabit({created: "2026-12-01", repeat: {freq: "weekly", interval: 1, weekdays: [1, 3]}});
+        assert.deepEqual(recentBackfillableHabitDates(weekly, TODAY, 2), [
+            "2026-12-30",
+            "2026-12-28",
+        ]);
+        const task = normalizeData({kind: "task", title: "任务", created: "2026-12-20"}, "task", TODAY);
+        assert.deepEqual(recentBackfillableHabitDates(task, TODAY, 3), []);
     });
 
     it("普通任务不支持补卡", () => {

@@ -1,4 +1,5 @@
 import {isTaskPending, taskStatus} from "../../core/actions";
+import type {DependencyBadgeSummary} from "../../core/dependencies";
 import type {ISODate} from "../../core/date";
 import type {ThTaskStatus} from "../../core/model";
 import {taskProject, type ThProject} from "../../core/projects";
@@ -321,6 +322,7 @@ export function buildTaskTableModel(
     projects: ThProject[],
     busyIds: string[],
     t: TFunc,
+    depBadges: Record<string, DependencyBadgeSummary> = {},
 ): TaskTableModel {
     const headerDefs: {label: string; className?: string}[] = [
         {label: "✓", className: "thb-ttable__th--check"},
@@ -343,7 +345,7 @@ export function buildTaskTableModel(
         const project = taskProject(row.data, projects) ?? null;
         entries.push({
             type: "row",
-            view: buildTaskTableRowView(row, today, busyIds.includes(row.id), project, t),
+            view: buildTaskTableRowView(row, today, busyIds.includes(row.id), project, t, depBadges[row.id]),
         });
     };
     if (groups) {

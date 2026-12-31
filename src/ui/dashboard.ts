@@ -13,6 +13,7 @@ import {
     isTaskPending,
     parseTagsInput,
     postponeTask,
+    recentBackfillableHabitDates,
     setTaskStatus,
     skipCurrent,
     toggleCheck,
@@ -26,7 +27,7 @@ import {
     parseTriageResponse,
 } from "../core/ai";
 import {FEISHU_DEFAULT_REDIRECT_URI, type FeishuSettings} from "../core/feishu";
-import {isValidISO, addDays, todayISO, type ISODate} from "../core/date";
+import {isValidISO, addDays, todayISO, weekdayISO, type ISODate} from "../core/date";
 import {normalizePomodoroSettings, type PomodoroState} from "../core/pomodoro";
 import {
     createProject,
@@ -45,8 +46,12 @@ import {
     type TriageSuggestion,
 } from "../core/insights";
 import {
+    buildDependencyBadgeMap,
+    removeDependencyReferences,
+    resolveDependencyConflicts,
     taskDependencyIds,
     validateTaskDependencies,
+    type DependencyBadgeSummary,
     type DependencyRow,
 } from "../core/dependencies";
 import {buildGanttModel} from "../core/gantt";
@@ -1136,6 +1141,7 @@ export class DashboardView {
                 }
                 return;
             case "gantt-deps-open":
+            case "deps-edit":
                 if (row) {
                     this.openDependencyModal(row);
                 }
@@ -1468,6 +1474,16 @@ export class DashboardView {
             case "focus-remove":
                 if (id) {
                     void this.removeFocus(id);
+                }
+                return;
+            case "focus-move-up":
+                if (id) {
+                    void this.moveFocus(id, -1);
+                }
+                return;
+            case "focus-move-down":
+                if (id) {
+                    void this.moveFocus(id, 1);
                 }
                 return;
             case "focus-auto":
@@ -2411,6 +2427,7 @@ export class DashboardView {
         showCreate = false,
     ): void {
         const groups = this.taskProjectGroups(list);
+        const depBadges = this.dependencyBadgeMap();
         if (view === "calendar") {
             this.appendCalendarView(container, list);
         } else if (view === "kanban") {
@@ -2436,13 +2453,13 @@ export class DashboardView {
                 flushSync();
                 const body = sectionInstance.getBodyEl();
                 for (const row of group.rows) {
-                    this.appendTaskRow(body, row, {hideProject: true});
+                    this.appendTaskRow(body, row, {hideProject: true, depInfo: depBadges[row.id]});
                 }
                 this.rowInstances.push(sectionInstance);
             }
         } else {
             for (const row of list) {
-                this.appendTaskRow(container, row);
+                this.appendTaskRow(container, row, {depInfo: depBadges[row.id]});
             }
         }
     }
@@ -3120,7 +3137,11 @@ export class DashboardView {
         }
     }
 
-    private appendTaskRow(parent: HTMLElement, row: DashboardRow, options: {hideProject?: boolean} = {}): void {
+    private appendTaskRow(
+        parent: HTMLElement,
+        row: DashboardRow,
+        options: {hideProject?: boolean; depInfo?: DependencyBadgeSummary} = {},
+    ): void {
         const project = taskProject(row.data, this.deps.getSettings().projects) ?? null;
         const instance = mount(TaskRow, {
             target: parent,
@@ -3132,6 +3153,7 @@ export class DashboardView {
                 project,
                 hideProject: Boolean(options.hideProject),
                 t: this.t,
+                depInfo: options.depInfo,
             },
         });
         this.rowInstances.push(instance);
@@ -3169,6 +3191,12 @@ export class DashboardView {
             props: {
                 model,
                 t: this.t,
+                onReschedule: (id: string, patch: {start?: ISODate; due?: ISODate}) => {
+                    void this.rescheduleTaskFromGantt(id, patch);
+                },
+                onResolveConflicts: () => {
+                    void this.resolveGanttConflicts();
+                },
             },
         });
         this.rowInstances.push(instance);
@@ -3194,6 +3222,7 @@ export class DashboardView {
                 today,
                 busyIds: Array.from(this.busy),
                 t: this.t,
+                depBadges: this.dependencyBadgeMap(),
             },
         });
         this.rowInstances.push(instance);
@@ -3211,6 +3240,7 @@ export class DashboardView {
             this.deps.getSettings().projects,
             Array.from(this.busy),
             this.t,
+            this.dependencyBadgeMap(),
         );
         const instance = mount(TableView, {
             target: parent,
@@ -3248,6 +3278,7 @@ export class DashboardView {
                 today,
                 busyIds: Array.from(this.busy),
                 t,
+                depBadges: this.dependencyBadgeMap(),
             },
         });
         this.rowInstances.push(instance);
@@ -3281,6 +3312,7 @@ export class DashboardView {
                 today,
                 busyIds: Array.from(this.busy),
                 t: this.t,
+                depBadges: this.dependencyBadgeMap(),
             },
         });
         this.rowInstances.push(instance);
@@ -3300,6 +3332,7 @@ export class DashboardView {
                 today: todayISO(),
                 busyIds: Array.from(this.busy),
                 t: this.t,
+                depBadges: this.dependencyBadgeMap(),
             },
         });
         this.rowInstances.push(instance);
@@ -3321,6 +3354,7 @@ export class DashboardView {
                 today,
                 busyIds: Array.from(this.busy),
                 t: this.t,
+                depBadges: this.dependencyBadgeMap(),
             },
         });
         this.rowInstances.push(instance);
@@ -3672,6 +3706,29 @@ export class DashboardView {
         }
         if (next.length === 0) {
             showMessage(this.t("focusResetAuto", "已恢复自动推荐"), 2500, "info");
+        }
+        this.render();
+    }
+
+    private async moveFocus(id: string, direction: -1 | 1): Promise<void> {
+        const settings = this.deps.getSettings();
+        const today = todayISO();
+        if (settings.focusDate !== today || settings.focusIds.length <= 1) {
+            return;
+        }
+        const existing = settings.focusIds.slice(0, 3);
+        const index = existing.indexOf(id);
+        const target = index + direction;
+        if (index < 0 || target < 0 || target >= existing.length) {
+            return;
+        }
+        const next = [...existing];
+        [next[index], next[target]] = [next[target], next[index]];
+        try {
+            await this.deps.updateSettings({focusDate: today, focusIds: next});
+        } catch (error) {
+            showMessage(this.errorText(error, this.t("saveFailed", "保存失败")), 4000, "error");
+            return;
         }
         this.render();
     }
@@ -4080,6 +4137,7 @@ export class DashboardView {
         }
         let deleted = 0;
         const failed: string[] = [];
+        const deletedIds: string[] = [];
         for (const id of ids) {
             const row = this.rows.find((item) => item.id === id);
             if (!row) {
@@ -4089,12 +4147,16 @@ export class DashboardView {
             try {
                 await this.deps.deleteRow(row);
                 deleted += 1;
+                deletedIds.push(id);
                 this.selected.delete(id);
                 this.optimistic.delete(id);
                 this.busy.delete(id);
             } catch (error) {
                 failed.push(this.errorText(error, String(row.data.title || this.t("unnamed", "未命名"))));
             }
+        }
+        if (deletedIds.length > 0) {
+            await this.cleanupDependencyReferences(deletedIds);
         }
         this.bulkDeleteSubmitting = false;
         this.closeBulkDeleteConfirm();
@@ -4185,6 +4247,62 @@ export class DashboardView {
             .map((row) => ({id: row.id, data: row.data}));
     }
 
+    private dependencyBadgeMap(): Record<string, DependencyBadgeSummary> {
+        return buildDependencyBadgeMap(this.allTaskDependencyRows());
+    }
+
+    private async rescheduleTaskFromGantt(id: string, patch: {start?: ISODate; due?: ISODate}): Promise<void> {
+        const row = this.rows.find((item) => item.id === id);
+        if (!row || row.data.kind !== "task") {
+            return;
+        }
+        await this.mutate(row, (data) => applyPatch(data, patch, todayISO()));
+    }
+
+    private async resolveGanttConflicts(): Promise<void> {
+        const updates = resolveDependencyConflicts(this.allTaskDependencyRows());
+        if (updates.length === 0) {
+            return;
+        }
+        for (const update of updates) {
+            const row = this.rows.find((item) => item.id === update.id);
+            if (!row || row.data.kind !== "task") {
+                continue;
+            }
+            const patch: {start?: ISODate; due?: ISODate} = {};
+            if (update.start !== undefined) {
+                patch.start = update.start;
+            }
+            if (update.due !== undefined) {
+                patch.due = update.due;
+            }
+            await this.mutate(row, (data) => applyPatch(data, patch, todayISO()));
+        }
+        showMessage(fmt(this.t("ganttConflictsResolved", "已顺延 {n} 个冲突任务"), {n: updates.length}), 2600, "info");
+    }
+
+    private async cleanupDependencyReferences(removedIds: string[]): Promise<void> {
+        if (removedIds.length === 0) {
+            return;
+        }
+        const removed = new Set(removedIds);
+        const updates = removeDependencyReferences(this.allTaskDependencyRows(), removed);
+        for (const update of updates) {
+            const row = this.rows.find((item) => item.id === update.id);
+            if (!row || row.data.kind !== "task") {
+                continue;
+            }
+            const next = applyPatch(row.data, {dependsOn: update.dependsOn}, todayISO());
+            try {
+                await this.deps.writeEntity(row, next);
+                row.data = next;
+                this.optimistic.delete(row.id);
+            } catch (error) {
+                console.warn("[task-habit-block] cleanup dependency references failed", error);
+            }
+        }
+    }
+
     private openDependencyModal(row: DashboardRow): void {
         if (row.data.kind !== "task") {
             return;
@@ -4269,14 +4387,14 @@ export class DashboardView {
         const today = todayISO();
         const yesterday = addDays(today, -1);
         const minDate = row.data.created || anchorOf(row.data, today);
-        let defaultDate = yesterday;
-        for (let offset = 1; offset <= 60; offset++) {
-            const candidate = addDays(today, -offset);
-            if (isBackfillableHabitDate(row.data, candidate, today)) {
-                defaultDate = candidate;
-                break;
-            }
-        }
+        const names = weekdayNames(t);
+        const quickDates = recentBackfillableHabitDates(row.data, today, 14).map((date) => ({
+            date,
+            dateShort: date.slice(5),
+            weekday: names[weekdayISO(date) - 1] ?? "",
+            title: fmt(t("backfillQuickTitle", "补卡 {date}"), {date}),
+        }));
+        const defaultDate = quickDates[0]?.date ?? yesterday;
         return {
             title: `🩹 ${t("backfillTitle", "补卡")}`,
             hint: fmt(t("backfillHint", "为「{title}」选择要补卡的日期；固定日程只能补有安排的日期，数量型习惯按目标值补满"), {
@@ -4284,6 +4402,9 @@ export class DashboardView {
             }),
             dateLabel: t("backfillDateLabel", "补卡日期"),
             dateValue: defaultDate,
+            quickLabel: t("backfillQuickLabel", "最近可补"),
+            quickEmpty: t("backfillQuickEmpty", "最近 60 天没有可补日期"),
+            quickDates,
             minDate,
             maxDate: yesterday,
             rangeError: fmt(t("backfillRangeError", "请选择 {min} 至 {max} 之间且未打卡的日期"), {
@@ -4383,6 +4504,7 @@ export class DashboardView {
         }
         try {
             await this.deps.deleteRow(row);
+            await this.cleanupDependencyReferences([id]);
             this.selected.delete(id);
             this.optimistic.delete(id);
             this.busy.delete(id);

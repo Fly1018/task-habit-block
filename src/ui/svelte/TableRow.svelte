@@ -27,13 +27,24 @@ let {view}: Props = $props();
         </button>
     </td>
     <td class="thb-ttable__cell thb-ttable__cell--task">
-        <button
-            class="thb-ttable__title"
-            type="button"
-            data-action="open"
-            data-id={view.row.id}
-            title={view.titleHint}
-        >{view.title}</button>
+        <div class="thb-ttable__taskmain">
+            <button
+                class="thb-ttable__title"
+                type="button"
+                data-action="open"
+                data-id={view.row.id}
+                title={view.titleHint}
+            >{view.title}</button>
+            {#if view.dependencyBadge}
+                <button
+                    class={view.dependencyBadge.className}
+                    type="button"
+                    data-action="deps-edit"
+                    data-id={view.row.id}
+                    title={view.dependencyBadge.title}
+                >{view.dependencyBadge.text}</button>
+            {/if}
+        </div>
     </td>
     <td class="thb-ttable__cell">
         {#if view.showStatusMenu}

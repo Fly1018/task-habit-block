@@ -26,7 +26,7 @@ import {
     type PostponeChoice,
 } from "./actions";
 import {isValidISO, todayISO, type ISODate} from "./date";
-import {validateTaskDependencies, type DependencyRejectReason} from "./dependencies";
+import {removeDependencyReferences, validateTaskDependencies, type DependencyRejectReason} from "./dependencies";
 import {isInboxTask} from "./inbox";
 import {
     anchorOf,
@@ -1241,6 +1241,18 @@ export const executeOpenAction = async (
             throw new OpenApiError("CONFIRM_REQUIRED", "delete 是破坏性操作：请显式传入 confirm:true 后再删除。");
         }
         await store.remove(row);
+        const removed = new Set([row.id]);
+        const updates = removeDependencyReferences(
+            rows.map((item) => ({id: item.id, data: item.data})),
+            removed,
+        );
+        for (const update of updates) {
+            const dependent = rows.find((item) => item.id === update.id);
+            if (!dependent || dependent.data.kind !== "task") {
+                continue;
+            }
+            await store.update(dependent, applyPatch(dependent.data, {dependsOn: update.dependsOn}, today));
+        }
         return {
             ok: true,
             action,

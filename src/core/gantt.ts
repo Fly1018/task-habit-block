@@ -42,6 +42,8 @@ export interface GanttBar {
     status: ThTaskStatus;
     pending: boolean;
     overdue: boolean;
+    hasStart: boolean;
+    hasDue: boolean;
     blockedBy: string[];
     dependsOn: string[];
     color?: string;
@@ -183,6 +185,8 @@ export function buildGanttModel(input: GanttBuildInput): GanttModel {
             status,
             pending,
             overdue: pending && Boolean(data.due) && (data.due as string) < today,
+            hasStart: isValidISO(data.start),
+            hasDue: isValidISO(data.due),
             blockedBy: blockingDependencies(row, allRows),
             dependsOn: taskDependencyIds(data),
             color: taskProject(data, projects)?.color,

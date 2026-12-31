@@ -1,4 +1,4 @@
-import {isValidISO, type ISODate} from "./date";
+import {addDays, diffDays, isValidISO, type ISODate} from "./date";
 import {DEPENDENCY_LIMIT, normalizeDependencyIds, type ThData} from "./model";
 
 export interface DependencyRow {
@@ -194,3 +194,141 @@ export const dependencyScheduleConflicts = (rows: readonly DependencyRow[]): Dep
 /** 前置任务结束日是否晚于后续任务开始日（排期冲突检查）。 */
 export const isDependencyConflict = (predecessor: TaskDateRange, successor: TaskDateRange): boolean =>
     successor.start < predecessor.end;
+
+export interface DependencyBadgeSummary {
+    total: number;
+    blocked: number;
+    titles: string[];
+    blockedTitles: string[];
+}
+
+/** 为每个任务生成列表 / 卡片所需的依赖摘要（只返回有前置任务的任务）。 */
+export const buildDependencyBadgeMap = (
+    rows: readonly DependencyRow[],
+): Record<string, DependencyBadgeSummary> => {
+    const byId = new Map(rows.map((row) => [row.id, row.data]));
+    const result: Record<string, DependencyBadgeSummary> = {};
+    for (const row of rows) {
+        if (row.data.kind !== "task") {
+            continue;
+        }
+        const ids = taskDependencyIds(row.data);
+        if (ids.length === 0) {
+            continue;
+        }
+        const blocked = blockingDependencies(row, rows);
+        const titleOf = (id: string): string => {
+            const data = byId.get(id);
+            return data ? (data.title || id) : id;
+        };
+        result[row.id] = {
+            total: ids.length,
+            blocked: blocked.length,
+            titles: ids.map(titleOf),
+            blockedTitles: blocked.map(titleOf),
+        };
+    }
+    return result;
+};
+
+export interface DependencyReferenceUpdate {
+    id: string;
+    dependsOn: string[];
+}
+
+/** 删除任务后，清理其他任务中仍然指向被删除任务的 dependsOn 引用。 */
+export const removeDependencyReferences = (
+    rows: readonly DependencyRow[],
+    removedIds: ReadonlySet<string>,
+): DependencyReferenceUpdate[] => {
+    if (removedIds.size === 0) {
+        return [];
+    }
+    const updates: DependencyReferenceUpdate[] = [];
+    for (const row of rows) {
+        if (row.data.kind !== "task" || removedIds.has(row.id)) {
+            continue;
+        }
+        const current = taskDependencyIds(row.data);
+        const next = current.filter((id) => !removedIds.has(id));
+        if (next.length !== current.length) {
+            updates.push({id: row.id, dependsOn: next});
+        }
+    }
+    return updates;
+};
+
+export interface TaskRescheduleUpdate {
+    id: string;
+    start?: ISODate;
+    due?: ISODate;
+}
+
+/**
+ * 一键顺延冲突任务：按前置先后顺序，把开始早于前置结束日的后续任务整体后移。
+ * 同时顺延开始 / 截止日期以保持原工期；只写回任务原本就有的日期字段。
+ */
+export const resolveDependencyConflicts = (
+    rows: readonly DependencyRow[],
+): TaskRescheduleUpdate[] => {
+    const byId = new Map(rows.map((row) => [row.id, row.data]));
+    const rangeCache = new Map<string, TaskDateRange | null>();
+    const state = new Map<string, "visiting" | "done">();
+    const updates = new Map<string, TaskRescheduleUpdate>();
+
+    const visit = (id: string): void => {
+        if (state.get(id) === "done" || state.get(id) === "visiting") {
+            return;
+        }
+        const data = byId.get(id);
+        if (!data || data.kind !== "task") {
+            state.set(id, "done");
+            return;
+        }
+        state.set(id, "visiting");
+        for (const dependencyId of taskDependencyIds(data)) {
+            if (byId.has(dependencyId)) {
+                visit(dependencyId);
+            }
+        }
+        let range = taskDateRange(data);
+        if (range) {
+            let requiredStart = range.start;
+            for (const dependencyId of taskDependencyIds(data)) {
+                const dependency = byId.get(dependencyId);
+                if (!dependency || dependency.kind !== "task") {
+                    continue;
+                }
+                const dependencyRange = rangeCache.get(dependencyId) ?? taskDateRange(dependency);
+                if (dependencyRange && dependencyRange.end > requiredStart) {
+                    requiredStart = dependencyRange.end;
+                }
+            }
+            if (requiredStart > range.start) {
+                const delta = diffDays(requiredStart, range.start);
+                const nextStart = addDays(range.start, delta);
+                const nextEnd = addDays(range.end, delta);
+                const update: TaskRescheduleUpdate = {id};
+                if (isValidISO(data.start)) {
+                    update.start = nextStart;
+                }
+                if (isValidISO(data.due)) {
+                    update.due = nextEnd;
+                }
+                if (update.start !== undefined || update.due !== undefined) {
+                    updates.set(id, update);
+                }
+                range = {start: nextStart, end: nextEnd};
+            }
+        }
+        rangeCache.set(id, range);
+        state.set(id, "done");
+    };
+
+    for (const row of rows) {
+        if (row.data.kind === "task") {
+            visit(row.id);
+        }
+    }
+    return Array.from(updates.values());
+};

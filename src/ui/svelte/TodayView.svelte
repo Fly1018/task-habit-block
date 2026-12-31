@@ -22,7 +22,7 @@ let {view}: Props = $props();
     {/if}
 {/snippet}
 
-{#snippet taskItem(item: TodayTaskItemView, showRemove = false)}
+{#snippet taskItem(item: TodayTaskItemView, showRemove = false, focusIndex = 0, focusTotal = 0)}
     <div class={`thb-titem${item.extraClass ? ` ${item.extraClass}` : ""}${item.checked ? " is-done" : ""}${item.cancelled ? " is-cancelled" : ""}${item.overdue ? " is-overdue" : ""}`}>
         <button
             class="thb-check thb-check--dash"
@@ -58,7 +58,29 @@ let {view}: Props = $props();
             </div>
         {/if}
         {#if showRemove}
-            <button class="thb-icon-btn" type="button" data-action="focus-remove" data-id={item.id} title={view.t("focusRemove", "移出今日重点")} aria-label={view.t("focusRemove", "移出今日重点")}>×</button>
+            <div class="thb-focus-controls">
+                {#if focusTotal > 1}
+                    <button
+                        class="thb-icon-btn thb-focus-order"
+                        type="button"
+                        data-action="focus-move-up"
+                        data-id={item.id}
+                        disabled={focusIndex === 0}
+                        title={view.t("focusMoveUp", "上移")}
+                        aria-label={view.t("focusMoveUp", "上移")}
+                    >↑</button>
+                    <button
+                        class="thb-icon-btn thb-focus-order"
+                        type="button"
+                        data-action="focus-move-down"
+                        data-id={item.id}
+                        disabled={focusIndex === focusTotal - 1}
+                        title={view.t("focusMoveDown", "下移")}
+                        aria-label={view.t("focusMoveDown", "下移")}
+                    >↓</button>
+                {/if}
+                <button class="thb-icon-btn" type="button" data-action="focus-remove" data-id={item.id} title={view.t("focusRemove", "移出今日重点")} aria-label={view.t("focusRemove", "移出今日重点")}>×</button>
+            </div>
         {/if}
     </div>
 {/snippet}
@@ -136,8 +158,8 @@ let {view}: Props = $props();
             <div class="thb-inline-empty">{view.focusEmpty}</div>
         {:else}
             <div class="thb-today__focus">
-                {#each view.focusRows as item (item.id)}
-                    {@render taskItem(item, view.focusManual)}
+                {#each view.focusRows as item, index (item.id)}
+                    {@render taskItem(item, view.focusManual, index, view.focusRows.length)}
                 {/each}
             </div>
         {/if}

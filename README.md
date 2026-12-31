@@ -23,7 +23,7 @@ A task and habit manager for SiYuan Note: put interactive task cards and habit c
 
 | Main tab | What it is for |
 | --- | --- |
-| **Today** | Today's progress, focus summary, key tasks, tasks due today, overdue tasks, and today's habits. |
+| **Today** | Today's progress, focus summary, today's focus (manually pick and move up / down), tasks due today, overdue tasks, and today's habits. |
 | **Tasks** | Inbox / All Tasks / Projects. All Tasks offers eight views: List, Board, Matrix, Calendar, Timeline, Gantt, Table and Week, with filters, search, grouping and multi-sort. |
 | **Habits** | Streaks, best streak, monthly completion, this week's check-in dots and a 12-week heatmap. |
 | **Review** | Reports / AI Review: completion rates, workload, trends, project and habit stats, plus generated review summaries. |
@@ -52,14 +52,14 @@ Top-right shortcuts:
 - **Schedules**: every workday (following Chinese statutory holidays and make-up workdays) / daily / every N days, selected weekdays / every N weeks, N times per week, selected day of month / last day of month / every N months, N times per month; fixed schedules can enable **Skip holidays**.
 - **One-click check-in**: tap the circle to check in or undo. A missed day does not break the streak by itself.
 - **Skip & pause**: skip today or pause for a while; skipped and paused days do not count as missed.
-- **Backfill**: click **🩹 Backfill** on a habit row or habit card to check in a past scheduled, unchecked day. Quantity habits fill to the daily target, and the action is recorded in history. Paused days, already checked days, and unscheduled days are rejected.
+- **Backfill**: click **🩹 Backfill** on a habit row or habit card to check in a past scheduled, unchecked day. The modal and card show recent backfillable dates as one-click chips. Quantity habits fill to the daily target, and the action is recorded in history. Paused days, already checked days, and unscheduled days are rejected. Habit rows show a “N missed this week” badge, and weekly dots distinguish done, missed, scheduled, skipped and paused days.
 - **Quantity habits**: set a target and unit (e.g. `2000 ml`, `30 pages`), then use − / + to record progress. Reaching the target checks in automatically.
 - **Stats & history**: streak, best streak, monthly completion, weekly dots, 12-week heatmap and recent activity history.
 
 ### Views, Filters & Projects
 
 - **Eight task views**: List / Board / Matrix / Calendar / Timeline / Gantt / Table / Week. All views share the same data and update in real time.
-- **Task dependencies & Gantt**: Gantt bars and dependency arrows from start / due dates; pick predecessor tasks (cycles are blocked), see pending-predecessor badges and red schedule-conflict links when a successor starts before a predecessor ends; includes today jump, month bands and an unscheduled list.
+- **Task dependencies & Gantt**: Gantt bars and dependency arrows from start / due dates; pick predecessor tasks (cycles are blocked), see pending-predecessor badges and red schedule-conflict links when a successor starts before a predecessor ends. Drag a bar to reschedule or its edges to change duration, and use “Shift conflicting tasks” to cascade-shift conflicting successors; includes today jump, month bands and an unscheduled list. Task lists, tables and card views also show predecessor / waiting badges that open dependency editing, and deleting a task cleans up stale references in other tasks.
 - **Grouping & sorting**: group by project; sort by smart order, due date, priority, status, project, estimate, created date or title, and chain multiple sort conditions.
 - **This Week**: jump into Week view from All Tasks, drag cards across days to reschedule, and add tasks per day.
 - **In-document task view block**: type `/task view` in a document to embed the same task set; switching views does not duplicate data.

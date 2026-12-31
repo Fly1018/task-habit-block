@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {ThProject} from "../../core/projects";
+import type {DependencyBadgeSummary} from "../../core/dependencies";
 import {ICON_TRASH} from "../icons";
 import type {TFunc} from "../labels";
 import {buildTaskCardView, type RowLike} from "./rowModels";
@@ -12,10 +13,11 @@ interface Props {
     draggable?: boolean;
     weekMode?: boolean;
     t: TFunc;
+    depInfo?: DependencyBadgeSummary;
 }
 
-let {row, today, busy, project, draggable = false, weekMode = false, t}: Props = $props();
-const vm = $derived(buildTaskCardView(row, today, busy, project, draggable, weekMode, t));
+let {row, today, busy, project, draggable = false, weekMode = false, t, depInfo}: Props = $props();
+const vm = $derived(buildTaskCardView(row, today, busy, project, draggable, weekMode, t, depInfo));
 </script>
 
 <article
@@ -48,7 +50,7 @@ const vm = $derived(buildTaskCardView(row, today, busy, project, draggable, week
         >{vm.mainTitle}</button>
     </div>
 
-    {#if vm.projectBadge || vm.badges.length > 0}
+    {#if vm.projectBadge || vm.dependencyBadge || vm.badges.length > 0}
         <div class="thb-tcard__badges">
             {#if vm.projectBadge}
                 <button
@@ -58,6 +60,15 @@ const vm = $derived(buildTaskCardView(row, today, busy, project, draggable, week
                     data-project-id={project?.id}
                     title={vm.projectBadge.title}
                 >{vm.projectBadge.text}</button>
+            {/if}
+            {#if vm.dependencyBadge}
+                <button
+                    class={vm.dependencyBadge.className}
+                    type="button"
+                    data-action="deps-edit"
+                    data-id={row.id}
+                    title={vm.dependencyBadge.title}
+                >{vm.dependencyBadge.text}</button>
             {/if}
             {#each vm.badges as item}
                 <span class={item.className} title={item.title || undefined}>{item.text}</span>

@@ -17991,6 +17991,178 @@ html[data-theme-mode="dark"] body:has(.thb-dash.is-project-detail) ~ #neo-textur
     max-height: 160px;
 }
 
+/* ---------- 依赖徽标 / 今日重点排序 / 快捷补卡 / 甘特图拖拽 ---------- */
+.thb-badge--dependency {
+    color: #4f46e5;
+    background: rgba(91, 108, 255, 0.1);
+    border-color: rgba(91, 108, 255, 0.16);
+}
+.thb-badge--dependency.is-blocked {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.28);
+}
+button.thb-badge--dependency {
+    font-family: inherit;
+    cursor: pointer;
+}
+button.thb-badge--dependency:hover {
+    filter: brightness(0.97);
+}
+.thb-badge--missed {
+    color: #c2410c;
+    background: rgba(249, 115, 22, 0.14);
+    border-color: rgba(249, 115, 22, 0.22);
+}
+.thb-dot.is-missed {
+    background: #f97316;
+}
+
+.thb-focus-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: none;
+    margin-left: auto;
+}
+.thb-focus-controls .thb-icon-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+}
+.thb-titem .thb-focus-order:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--thb-accent) 30%, transparent);
+    color: var(--thb-accent);
+    background: color-mix(in srgb, var(--thb-accent) 8%, transparent);
+}
+.thb-titem .thb-focus-order:disabled {
+    opacity: 0.28;
+    cursor: default;
+}
+
+.thb-backfill-modal__quick {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.thb-backfill-modal__quick-empty {
+    color: var(--thb-muted);
+    font-size: 12px;
+    line-height: 1.45;
+}
+.thb-backfill__quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.thb-backfill__quick-item {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-width: 48px;
+    padding: 5px 8px;
+    border: 1px solid var(--thb-line);
+    border-radius: 9px;
+    background: var(--thb-bg);
+    color: var(--thb-text);
+    font-family: inherit;
+    line-height: 1.25;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.thb-backfill__quick-item:hover {
+    border-color: color-mix(in srgb, var(--thb-accent) 46%, var(--thb-line));
+    background: color-mix(in srgb, var(--thb-accent) 5%, var(--thb-bg));
+}
+.thb-backfill__quick-item.is-active {
+    border-color: var(--thb-accent);
+    background: color-mix(in srgb, var(--thb-accent) 10%, var(--thb-bg));
+    color: var(--thb-accent);
+}
+.thb-backfill__quick-weekday {
+    color: var(--thb-muted);
+    font-size: 10px;
+}
+.thb-backfill__quick-item.is-active .thb-backfill__quick-weekday {
+    color: inherit;
+}
+.thb-backfill__quick-date {
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.thb-backfill__quick--compact {
+    width: 100%;
+    gap: 4px;
+}
+.thb-backfill__quick--compact .thb-backfill__quick-item {
+    min-width: 0;
+    padding: 3px 6px;
+    border-radius: 7px;
+}
+
+.thb-gantt__bar {
+    touch-action: none;
+    user-select: none;
+}
+.thb-gantt__bar.is-dragging {
+    z-index: 2;
+    cursor: grabbing;
+    filter: brightness(1.06);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--thb-accent) 45%, transparent), 0 4px 12px rgba(15, 23, 42, 0.22);
+}
+.thb-gantt__handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 7px;
+    background: rgba(255, 255, 255, 0.55);
+    opacity: 0;
+    cursor: ew-resize;
+    transition: opacity 0.15s ease;
+}
+.thb-gantt__handle--start {
+    left: 0;
+    border-radius: 6px 0 0 6px;
+}
+.thb-gantt__handle--end {
+    right: 0;
+    border-radius: 0 6px 6px 0;
+}
+.thb-gantt__bar:hover .thb-gantt__handle,
+.thb-gantt__bar.is-dragging .thb-gantt__handle {
+    opacity: 0.85;
+}
+.thb-gantt__resolve-btn {
+    padding: 4px 10px;
+    border: 1px solid rgba(239, 68, 68, 0.34);
+    border-radius: 8px;
+    background: color-mix(in srgb, #ef4444 9%, var(--thb-bg));
+    color: #b91c1c;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.thb-gantt__resolve-btn:hover {
+    border-color: #ef4444;
+    background: color-mix(in srgb, #ef4444 15%, var(--thb-bg));
+}
+.thb-ttable__taskmain {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+.thb-ttable__taskmain .thb-ttable__title {
+    min-width: 0;
+}
+
 @media (max-width: 720px) {
     .thb-gantt__toolbar {
         padding: 10px 10px;

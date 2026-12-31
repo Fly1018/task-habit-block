@@ -3,9 +3,12 @@ import {describe, it} from "node:test";
 import {applyPatch} from "../src/core/actions";
 import {
     blockingDependencies,
+    buildDependencyBadgeMap,
     canAddDependency,
     dependencyScheduleConflicts,
     isDependencySatisfied,
+    removeDependencyReferences,
+    resolveDependencyConflicts,
     taskDateRange,
     taskDependencyIds,
     validateTaskDependencies,
@@ -177,6 +180,64 @@ describe("前置任务完成状态与排期冲突", () => {
             makeTask("later", {start: "2027-01-06", due: "2027-01-10", dependsOn: ["pre"]}),
         ];
         assert.deepEqual(dependencyScheduleConflicts(rows), [{fromId: "pre", toId: "next"}]);
+    });
+});
+
+describe("依赖摘要、删除清理与冲突顺延", () => {
+    it("buildDependencyBadgeMap 汇总前置数量、阻塞数量与标题", () => {
+        const rows = [
+            makeTask("pre", {title: "设计", due: "2027-01-05"}),
+            makeTask("next", {title: "开发", start: "2027-01-03", due: "2027-01-06", dependsOn: ["pre"]}),
+            makeTask("done", {title: "已完成前置", status: "done"}),
+            makeTask("free", {title: "独立任务", dependsOn: ["done"]}),
+        ];
+        const map = buildDependencyBadgeMap(rows);
+        assert.equal(map.pre, undefined);
+        assert.deepEqual(map.next, {
+            total: 1,
+            blocked: 1,
+            titles: ["设计"],
+            blockedTitles: ["设计"],
+        });
+        assert.deepEqual(map.free, {
+            total: 1,
+            blocked: 0,
+            titles: ["已完成前置"],
+            blockedTitles: [],
+        });
+    });
+
+    it("removeDependencyReferences 只清理指向被删除任务的引用", () => {
+        const rows = [
+            makeTask("a", {dependsOn: ["b", "c"]}),
+            makeTask("b", {dependsOn: ["a"]}),
+            makeTask("c", {dependsOn: ["a"]}),
+            makeHabit("h"),
+        ];
+        assert.deepEqual(removeDependencyReferences(rows, new Set(["b"])), [
+            {id: "a", dependsOn: ["c"]},
+        ]);
+        assert.deepEqual(removeDependencyReferences(rows, new Set(["h"])), []);
+        assert.deepEqual(removeDependencyReferences(rows, new Set()), []);
+    });
+
+    it("resolveDependencyConflicts 按前置链顺延并保留原工期", () => {
+        const rows = [
+            makeTask("pre", {start: "2027-01-01", due: "2027-01-05"}),
+            makeTask("next", {start: "2027-01-03", due: "2027-01-06", dependsOn: ["pre"]}),
+            makeTask("chain", {start: "2027-01-05", due: "2027-01-07", dependsOn: ["next"]}),
+            makeTask("ok", {start: "2027-01-05", due: "2027-01-06", dependsOn: ["pre"]}),
+        ];
+        assert.deepEqual(resolveDependencyConflicts(rows), [
+            {id: "next", start: "2027-01-05", due: "2027-01-08"},
+            {id: "chain", start: "2027-01-08", due: "2027-01-10"},
+        ]);
+        assert.deepEqual(resolveDependencyConflicts([
+            makeTask("pre", {due: "2027-01-05"}),
+            makeTask("next", {due: "2027-01-03", dependsOn: ["pre"]}),
+        ]), [
+            {id: "next", due: "2027-01-05"},
+        ]);
     });
 });
 

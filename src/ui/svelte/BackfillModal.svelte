@@ -61,6 +61,14 @@
             onClose();
         }
     };
+
+    const chooseQuickDate = (date: string): void => {
+        if (submitting) {
+            return;
+        }
+        dateValue = date;
+        inputEl?.focus();
+    };
 </script>
 
 <div class="thb-modal thb-backfill-modal" role="presentation" onclick={onOverlayClick}>
@@ -77,6 +85,28 @@
         </div>
         <div class="thb-backfill-modal__body">
             <div class="thb-backfill-modal__hint">{view.hint}</div>
+            <div class="thb-backfill-modal__quick">
+                <div class="thb-form-row__label">{view.quickLabel}</div>
+                {#if view.quickDates.length === 0}
+                    <div class="thb-backfill-modal__quick-empty">{view.quickEmpty}</div>
+                {:else}
+                    <div class="thb-backfill__quick">
+                        {#each view.quickDates as item (item.date)}
+                            <button
+                                class={`thb-backfill__quick-item${dateValue === item.date ? " is-active" : ""}`}
+                                type="button"
+                                data-backfill-quick={item.date}
+                                title={item.title}
+                                aria-pressed={dateValue === item.date ? "true" : "false"}
+                                onclick={() => chooseQuickDate(item.date)}
+                            >
+                                <span class="thb-backfill__quick-weekday">{item.weekday}</span>
+                                <span class="thb-backfill__quick-date">{item.dateShort}</span>
+                            </button>
+                        {/each}
+                    </div>
+                {/if}
+            </div>
             <label class="thb-form-row">
                 <span class="thb-form-row__label">{view.dateLabel}</span>
                 <input
