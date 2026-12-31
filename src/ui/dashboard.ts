@@ -138,7 +138,12 @@ import {
 } from "./dashboardExt";
 import {ICON_REFRESH, ICON_TRASH, iconSpan} from "./icons";
 import DashboardHeader from "./svelte/DashboardHeader.svelte";
+import DashboardSubTabs from "./svelte/DashboardSubTabs.svelte";
+import DashboardSummary from "./svelte/DashboardSummary.svelte";
+import DashboardTabs from "./svelte/DashboardTabs.svelte";
 import FooterHint from "./svelte/FooterHint.svelte";
+import {createReactiveProps} from "./svelte/reactiveProps.svelte";
+import type {MainTabItem, StatCard, SubTabItem, SummaryProps, SubTabsProps, TabsProps} from "./svelte/types";
 import {
     bestStreakText,
     dueText,
@@ -417,8 +422,14 @@ export class DashboardView {
     /** v0.23 桌面提醒设置浮层（v0.26 起统一收进设置弹窗，保留字段兼容旧逻辑） */
     private reminderSettingsOpen = false;
     private summaryEl: HTMLElement | null = null;
+    private summaryProps: SummaryProps | null = null;
+    private summaryInstance: Record<string, any> | null = null;
     private tabsEl: HTMLElement | null = null;
+    private tabsProps: TabsProps | null = null;
+    private tabsInstance: Record<string, any> | null = null;
     private subTabsEl: HTMLElement | null = null;
+    private subTabsProps: SubTabsProps | null = null;
+    private subTabsInstance: Record<string, any> | null = null;
     private filtersEl: HTMLElement | null = null;
     private viewBarEl: HTMLElement | null = null;
     private taskView: TaskViewMode = "list";
@@ -535,12 +546,27 @@ export class DashboardView {
 
         this.summaryEl = el("section", "thb-dash__summary");
         this.container.append(this.summaryEl);
+        this.summaryProps = createReactiveProps<SummaryProps>({cards: []});
+        this.summaryInstance = mount(DashboardSummary, {
+            target: this.summaryEl,
+            props: this.summaryProps,
+        });
 
         this.tabsEl = el("nav", "thb-dash__tabs");
         this.container.append(this.tabsEl);
+        this.tabsProps = createReactiveProps<TabsProps>({tabs: []});
+        this.tabsInstance = mount(DashboardTabs, {
+            target: this.tabsEl,
+            props: this.tabsProps,
+        });
 
         this.subTabsEl = el("nav", "thb-dash__subtabs");
         this.subTabsEl.hidden = true;
+        this.subTabsProps = createReactiveProps<SubTabsProps>({tabs: []});
+        this.subTabsInstance = mount(DashboardSubTabs, {
+            target: this.subTabsEl,
+            props: this.subTabsProps,
+        });
 
         this.viewBarEl = el("div", "thb-viewbar");
         this.viewBarEl.hidden = true;
@@ -2629,6 +2655,14 @@ export class DashboardView {
             void unmount(this.footerInstance);
             this.footerInstance = null;
         }
+        for (const instance of [this.summaryInstance, this.tabsInstance, this.subTabsInstance]) {
+            if (instance) {
+                void unmount(instance);
+            }
+        }
+        this.summaryInstance = null;
+        this.tabsInstance = null;
+        this.subTabsInstance = null;
         this.footerAnchor?.remove();
         this.footerAnchor = null;
         if (this.searchTimer !== null) {
@@ -2646,7 +2680,7 @@ export class DashboardView {
         }
         this.delayedTimers.length = 0;
         this.closeDeleteConfirm();
-        this.container.querySelector(".thb-modal")?.remove();
+        this.container.replaceChildren();
         this.container.classList.remove("thb-dash", "thb-embed");
     }
 
@@ -3159,7 +3193,8 @@ export class DashboardView {
             return;
         }
         this.ensureTaskViewEnabled();
-        if (!this.summaryEl || !this.tabsEl || !this.subTabsEl || !this.listEl || !this.filtersEl || !this.statusGroup || !this.dueSelect) {
+        if (!this.summaryEl || !this.tabsEl || !this.subTabsEl || !this.summaryProps || !this.tabsProps || !this.subTabsProps
+            || !this.listEl || !this.filtersEl || !this.statusGroup || !this.dueSelect) {
             return;
         }
         const t = this.t;
@@ -3192,82 +3227,58 @@ export class DashboardView {
             const ctx = {skips: row.data.skips ?? [], pauses: row.data.pauses ?? []};
             return Math.max(max, currentStreak(row.data.repeat, anchorOf(row.data, today), new Set(row.data.history ?? []), today, ctx));
         }, 0);
-        this.summaryEl.replaceChildren();
-        const statCards: [string, string, string][] = [
-            ["pending", String(pending.length), t("statPending", "待办任务")],
-            ["overdue", String(overdue.length), t("statOverdue", "已逾期")],
-            ["habits", `${habitsDone}/${habitsActive.length}`, t("statHabitsToday", "今日习惯")],
-            ["streak", bestCurrent > 0 ? `🔥 ${bestCurrent}` : "0", t("statBestStreak", "最长连续")],
+        const statCards: StatCard[] = [
+            {
+                kind: "pending",
+                value: String(pending.length),
+                label: t("statPending", "待办任务"),
+                title: t("statJumpPending", "查看全部待办任务"),
+            },
+            {
+                kind: "overdue",
+                value: String(overdue.length),
+                label: t("statOverdue", "已逾期"),
+                title: t("statJumpOverdue", "只看已逾期任务"),
+                alert: overdue.length > 0,
+            },
+            {
+                kind: "habits",
+                value: `${habitsDone}/${habitsActive.length}`,
+                label: t("statHabitsToday", "今日习惯"),
+                title: t("statJumpHabits", "查看今日习惯"),
+            },
+            {
+                kind: "streak",
+                value: bestCurrent > 0 ? `🔥 ${bestCurrent}` : "0",
+                label: t("statBestStreak", "最长连续"),
+                title: t("statJumpStreak", "查看习惯统计"),
+            },
         ];
-        for (const [kind, value, label] of statCards) {
-            const card = el("button", `thb-stat thb-stat--${kind}`);
-            card.type = "button";
-            card.dataset.action = "stat-jump";
-            card.dataset.kind = kind;
-            card.title = kind === "pending"
-                ? t("statJumpPending", "查看全部待办任务")
-                : kind === "overdue"
-                    ? t("statJumpOverdue", "只看已逾期任务")
-                    : kind === "habits"
-                        ? t("statJumpHabits", "查看今日习惯")
-                        : t("statJumpStreak", "查看习惯统计");
-            card.setAttribute("aria-label", `${label} ${value}`);
-            card.append(
-                el("div", "thb-stat__value", value),
-                el("div", "thb-stat__label", label),
-                el("span", "thb-stat__go", "→"),
-            );
-            if (kind === "overdue" && overdue.length > 0) {
-                card.classList.add("is-alert");
-            }
-            this.summaryEl.append(card);
-        }
+        this.summaryProps.cards = statCards;
 
         // tabs（v0.26：主 Tab 只保留 今日 / 任务 / 习惯 / 回顾）
-        this.tabsEl.replaceChildren();
         const activeGroup = TAB_GROUP[this.tab];
-        const tabDefs: {key: TabGroup; label: string; count?: number}[] = [
-            {key: "today", label: t("tabToday", "今日")},
-            {key: "tasks", label: t("tabTasks", "任务"), count: tasks.length},
-            {key: "habits", label: t("tabHabits", "习惯"), count: habits.length},
-            {key: "review", label: t("tabReview", "回顾")},
+        const tabDefs: MainTabItem[] = [
+            {key: "today", label: t("tabToday", "今日"), active: activeGroup === "today"},
+            {key: "tasks", label: t("tabTasks", "任务"), count: tasks.length, active: activeGroup === "tasks"},
+            {key: "habits", label: t("tabHabits", "习惯"), count: habits.length, active: activeGroup === "habits"},
+            {key: "review", label: t("tabReview", "回顾"), active: activeGroup === "review"},
         ];
-        for (const def of tabDefs) {
-            const button = el("button", `thb-dash__tab${activeGroup === def.key ? " is-active" : ""}`);
-            button.type = "button";
-            button.dataset.group = def.key;
-            button.append(document.createTextNode(def.label));
-            if (def.count !== undefined) {
-                button.append(el("span", "thb-dash__tab-count", String(def.count)));
-            }
-            this.tabsEl.append(button);
-        }
+        this.tabsProps.tabs = tabDefs;
 
-        const subTabDefs: {key: TabKey; label: string; count?: number}[] = activeGroup === "tasks"
+        const subTabDefs: SubTabItem[] = activeGroup === "tasks"
             ? [
-                {key: "task", label: t("subtabAllTasks", "全部任务"), count: tasks.length},
-                {key: "project", label: t("tabProjects", "项目"), count: settings.projects.length + 1},
+                {key: "task", label: t("subtabAllTasks", "全部任务"), count: tasks.length, active: this.tab === "task"},
+                {key: "project", label: t("tabProjects", "项目"), count: settings.projects.length + 1, active: this.tab === "project"},
             ]
             : activeGroup === "review"
                 ? [
-                    {key: "insights", label: t("tabInsights", "统计报表")},
-                    {key: "ai", label: t("tabAI", "AI 复盘")},
+                    {key: "insights", label: t("tabInsights", "统计报表"), active: this.tab === "insights"},
+                    {key: "ai", label: t("tabAI", "AI 复盘"), active: this.tab === "ai"},
                 ]
                 : [];
         this.subTabsEl.hidden = subTabDefs.length <= 1;
-        this.subTabsEl.replaceChildren();
-        if (subTabDefs.length > 1) {
-            for (const def of subTabDefs) {
-                const button = el("button", `thb-dash__subtab${this.tab === def.key ? " is-active" : ""}`);
-                button.type = "button";
-                button.dataset.tab = def.key;
-                button.append(document.createTextNode(def.label));
-                if (def.count !== undefined) {
-                    button.append(el("span", "thb-dash__subtab-count", String(def.count)));
-                }
-                this.subTabsEl.append(button);
-            }
-        }
+        this.subTabsProps.tabs = subTabDefs.length > 1 ? subTabDefs : [];
 
         // filters / saved filters / bulk
         this.renderViewBar();

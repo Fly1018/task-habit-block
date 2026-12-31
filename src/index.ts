@@ -530,6 +530,15 @@ export default class TaskHabitBlockPlugin extends Plugin {
         }
 
         this.restoreMobileDashboard();
+
+        // 插件热重载时思源不会再次调用已打开标签页的 init，这里主动接管遗留的宿主节点。
+        if (!this.dashboard) {
+            const existingDashboardHost = document.querySelector<HTMLElement>(".thb-dash-host:not(.thb-mobile-host)");
+            if (existingDashboardHost) {
+                this.dashboard = new DashboardView(existingDashboardHost, this.dashboardDeps());
+                void this.dashboard.refresh(true);
+            }
+        }
     }
 
     onunload(): void {
