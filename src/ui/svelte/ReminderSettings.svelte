@@ -7,6 +7,9 @@ interface ReminderFormSettings {
     reminderEnabled: boolean;
     reminderTime: string;
     reminderLeadDays: number;
+    quietHoursEnabled: boolean;
+    quietHoursStart: string;
+    quietHoursEnd: string;
 }
 
 interface Props {
@@ -19,6 +22,9 @@ interface Props {
 let {settings, permission, t, onLeadChange}: Props = $props();
 let leadOpen = $state(false);
 let leadDays = $state(untrack(() => settings.reminderLeadDays));
+let quietOn = $state(untrack(() => settings.quietHoursEnabled === true));
+let quietStart = $state(untrack(() => settings.quietHoursStart));
+let quietEnd = $state(untrack(() => settings.quietHoursEnd));
 let leadWrap: HTMLElement;
 
 const leadOptions = $derived([0, 1, 2, 3, 7].map((days) => ({
@@ -63,7 +69,7 @@ const closeOutside = (event: MouseEvent): void => {
     <section class="thb-settings-card">
         <div class="thb-settings-card__head">
             <div class="thb-settings-card__title">🔔 {t("reminderPanelTitle", "桌面提醒")}</div>
-            <div class="thb-settings-card__desc">{t("reminderPanelSub", "每天一次 · 系统通知")}</div>
+            <div class="thb-settings-card__desc">{t("reminderPanelSub", "每天汇总 + 单任务到点 · 系统通知")}</div>
         </div>
 
         <label class="thb-settings-switch">
@@ -71,14 +77,14 @@ const closeOutside = (event: MouseEvent): void => {
             <span class="thb-settings-switch__copy">
                 <span class="thb-settings-switch__label">{t("reminderToggle", "桌面提醒")}</span>
                 <span class="thb-settings-switch__desc" data-remind-toggle-hint="1">
-                    {fmt(t("reminderToggleHint", "每天 {time} 通过系统桌面通知提醒到期任务和未打卡习惯"), {time: settings.reminderTime})}
+                    {fmt(t("reminderToggleHint", "每天 {time} 汇总提醒到期任务和未打卡习惯；单任务到点也会提醒"), {time: settings.reminderTime})}
                 </span>
             </span>
         </label>
 
         <div class="thb-settings-rows">
             <label class="thb-settings-row">
-                <span class="thb-settings-row__label">{t("reminderTimeLabel", "每天提醒时间")}</span>
+                <span class="thb-settings-row__label">{t("reminderTimeLabel", "每天汇总提醒时间")}</span>
                 <input
                     type="time"
                     class="b3-text-field thb-input thb-settings-row__control"
@@ -116,6 +122,43 @@ const closeOutside = (event: MouseEvent): void => {
             </div>
         </div>
 
+        <div class="thb-settings-reminder__quiet">
+            <label class="thb-settings-switch">
+                <input type="checkbox" data-remind-field="quietEnabled" bind:checked={quietOn} />
+                <span class="thb-settings-switch__copy">
+                    <span class="thb-settings-switch__label">{t("reminderQuietLabel", "免打扰时段")}</span>
+                    <span class="thb-settings-switch__desc">{t("reminderQuietDesc", "在该时段内不弹桌面通知和提醒条，结束后再提醒")}</span>
+                </span>
+            </label>
+            <div class={`thb-settings-rows${quietOn ? "" : " is-disabled"}`}>
+                <label class="thb-settings-row">
+                    <span class="thb-settings-row__label">{t("reminderQuietStart", "开始时间")}</span>
+                    <input
+                        type="time"
+                        class="b3-text-field thb-input thb-settings-row__control"
+                        data-remind-field="quietStart"
+                        step="60"
+                        disabled={!quietOn}
+                        bind:value={quietStart}
+                    />
+                </label>
+                <label class="thb-settings-row">
+                    <span class="thb-settings-row__label">{t("reminderQuietEnd", "结束时间")}</span>
+                    <input
+                        type="time"
+                        class="b3-text-field thb-input thb-settings-row__control"
+                        data-remind-field="quietEnd"
+                        step="60"
+                        disabled={!quietOn}
+                        bind:value={quietEnd}
+                    />
+                </label>
+            </div>
+            <div class="thb-settings-hint">
+                {t("reminderQuietHint", "支持跨午夜（例如 22:00–08:00）；开始和结束相同视为关闭免打扰。")}
+            </div>
+        </div>
+
         <div class={`thb-settings-status is-${permission}`}>
             <span class="thb-settings-status__dot"></span>
             <span>{permissionCopy}</span>
@@ -128,7 +171,7 @@ const closeOutside = (event: MouseEvent): void => {
             <button class="thb-btn thb-btn--soft" type="button" data-action="reminder-test">{t("reminderTest", "发送测试通知")}</button>
         </div>
         <div class="thb-settings-hint">
-            {t("reminderHint", "每天到达提醒时间后只提醒一次；提前天数按截止日期计算，已逾期任务和未打卡习惯始终包含。点击系统通知可打开任务与习惯面板。")}
+            {t("reminderHint", "每天到达汇总提醒时间后只提醒一次，提前天数按截止日期计算；任务单独设置了提醒时间时会在截止当天到点单独提醒。点击系统通知可打开面板，右下角提醒条可稍后 10 分钟 / 1 小时或直接关闭。")}
         </div>
     </section>
 </div>

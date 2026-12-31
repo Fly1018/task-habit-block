@@ -866,6 +866,9 @@ export class DashboardView {
                     reminderEnabled: settings.reminderEnabled,
                     reminderTime: settings.reminderTime,
                     reminderLeadDays: settings.reminderLeadDays,
+                    quietHoursEnabled: settings.quietHoursEnabled,
+                    quietHoursStart: settings.quietHoursStart,
+                    quietHoursEnd: settings.quietHoursEnd,
                 },
                 permission: this.deps.getDesktopPermission?.() ?? "unsupported",
                 pomodoro: normalizePomodoroSettings(settings.pomodoro),
@@ -1897,6 +1900,22 @@ export class DashboardView {
             void this.deps.updateSettings({reminderLeadDays: days}).catch((error) => {
                 showMessage((error as {msg?: string})?.msg || this.t("saveFailed", "保存失败"), 4000, "error");
             });
+            return;
+        }
+        if (remindField === "quietEnabled") {
+            void this.deps.updateSettings({quietHoursEnabled: (target as HTMLInputElement).checked}).catch((error) => {
+                showMessage((error as {msg?: string})?.msg || this.t("saveFailed", "保存失败"), 4000, "error");
+            });
+            return;
+        }
+        if (remindField === "quietStart" || remindField === "quietEnd") {
+            const value = (target as HTMLInputElement).value;
+            if (/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+                const patch = remindField === "quietStart" ? {quietHoursStart: value} : {quietHoursEnd: value};
+                void this.deps.updateSettings(patch).catch((error) => {
+                    showMessage((error as {msg?: string})?.msg || this.t("saveFailed", "保存失败"), 4000, "error");
+                });
+            }
             return;
         }
         const miscField = target.dataset?.miscField;

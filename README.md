@@ -80,7 +80,7 @@ Click **⚙ Settings** in the top-right. All sections are in one scrollable wind
 
 | Section | Contents |
 | --- | --- |
-| **Reminders** | Desktop reminder switch, daily time, lead days, notification permission check, send test notification. |
+| **Reminders** | Desktop reminder switch, daily summary time, lead days, per-task reminder time, quiet hours, notification permission check, send test notification. |
 | **Feishu Reminders** | Feishu app ID / App Secret, daily time, primary lead minutes, multi-stage reminder chips, sync scope, two-way task sync switch, sync now and clear. |
 | **Pomodoro** | Focus length, short break, long break, long-break interval, daily goal, auto-start next phase, sound and phase notifications. |
 | **Misc** | Default Quick Add location, document search, and data backup (daily auto backup, backup now, export / import and restore latest). |
@@ -96,7 +96,9 @@ At the scheduled time, system notifications remind you about:
 - Tasks due in the next N days
 - Active habits not yet checked in today
 
-Clicking a system notification opens the dashboard. If system notifications are unavailable or denied, the plugin falls back to an in-app notice.
+Tasks with their own reminder time also get a dedicated reminder at that time on their due date. Clicking a system notification opens the dashboard; a reminder card also appears at the bottom-right with **Snooze 10 min**, **Snooze 1 hour** and **Got it** actions, and snooze timing survives a SiYuan restart. If system notifications are unavailable or denied, the in-app reminder card is still shown.
+
+**Quiet hours** in Settings support overnight ranges (e.g. 22:00–08:00). Notifications and reminder cards are suppressed during the period and resume afterwards; identical start and end times disable quiet hours.
 
 ### Feishu Reminders
 

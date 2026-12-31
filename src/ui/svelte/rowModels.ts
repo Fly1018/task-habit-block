@@ -468,7 +468,7 @@ export function buildTaskCardView(
         dueHint: t("dueLabel", "截止日期"),
         remindClass: "b3-text-field thb-vctl thb-vctl--remind",
         remindValue: data.remindTime ?? "",
-        remindHint: t("taskRemindTimeHint", "留空沿用默认提醒时间"),
+        remindHint: t("taskRemindTimeHint", "留空按每天汇总提醒；设置后到点单独提醒"),
         remindLabel: t("taskRemindTimeLabel", "提醒时间"),
         showFocus: pending,
         focusLabel: customMinutes ? `🍅 ${customMinutes}′` : "🍅",

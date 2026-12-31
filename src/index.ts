@@ -89,9 +89,20 @@ import {
 import type {PomodoroCompletion, PomodoroTaskRef} from "./core/pomodoro";
 import {
     collectReminderCounts,
+    collectTaskReminders,
+    dailyReminderKey,
+    emptyReminderRuntimeState,
     hasReminderContent,
+    isQuietHours,
+    isReminderReady,
+    markReminderDelivered,
+    normalizeReminderRuntimeState,
+    pruneReminderRuntimeState,
+    snoozeReminderState,
     type DesktopPermission,
     type ReminderCounts,
+    type ReminderRuntimeState,
+    type TaskReminderItem,
 } from "./core/reminder";
 import {isTaskViewMode, normalizeEnabledTaskViews, resolveTaskView, type TaskViewMode} from "./core/taskViews";
 import {
@@ -107,6 +118,8 @@ import {
 import {renderCard} from "./ui/card";
 import {DashboardView, type DashboardDeps, type DashboardRow} from "./ui/dashboard";
 import MobileShell from "./ui/svelte/MobileShell.svelte";
+import ReminderCenter from "./ui/svelte/ReminderCenter.svelte";
+import type {ReminderNotice} from "./ui/svelte/reminderModels";
 import {INBOX_SYMBOL, TOPBAR_SYMBOL} from "./ui/icons";
 import {fmt} from "./ui/labels";
 import {PomodoroController} from "./ui/pomodoro";
@@ -116,7 +129,9 @@ type DashboardTab = Parameters<DashboardView["setTab"]>[0];
 const TAB_TYPE = "taskHabitDashboard";
 const TOPBAR_ID = "task-habit-block-topbar";
 const SETTINGS_STORAGE = "settings";
-const REMINDER_LOCAL_PREFIX = "task-habit-block:reminded:";
+const REMINDER_RUNTIME_STORAGE = "task-habit-block:reminder-runtime";
+const LEGACY_REMINDER_LOCAL_PREFIX = "task-habit-block:reminded:";
+const REMINDER_SNAPSHOT_TTL_MS = 2 * 60_000;
 const FEISHU_SYNC_STORAGE = "feishu-sync";
 const FEISHU_SYNC_INTERVAL_MS = 5 * 60_000;
 const FEISHU_ATTEMPT_STORAGE = "task-habit-block-feishu-last-attempt";
@@ -174,6 +189,14 @@ interface TabCustom {
     tab?: {parent?: {switchTab: (headElement: HTMLElement) => void}; headElement?: HTMLElement};
 }
 
+interface ReminderSnapshot {
+    date: string;
+    loadedAt: number;
+    leadDays: number;
+    tasks: TaskReminderItem[];
+    counts: ReminderCounts;
+}
+
 const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
     "<": "&lt;",
@@ -224,6 +247,9 @@ export default class TaskHabitBlockPlugin extends Plugin {
     private settings: PluginSettings = normalizeSettings({});
     private reminderEnabled = true;
     private reminding = false;
+    private reminderCenterInstance: Record<string, any> | null = null;
+    private activeReminders: ReminderNotice[] = [];
+    private reminderSnapshot: ReminderSnapshot | null = null;
     private feishuState: FeishuSyncState = emptyFeishuSyncState();
     private feishuSyncing = false;
     private feishuLastAttempt = 0;
@@ -327,6 +353,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
         }
         // 文档里的任务/习惯一有变化就重建订阅文件，手机日历下次拉取即可看到最新状态
         this.scheduleIcsRefresh(2200);
+        this.reminderSnapshot = null;
         // 文档里新增/修改原生待办列表时，自动收录到插件任务数据
         this.scheduleDocTaskScan(1600);
         if (!this.dashboard && this.embeddedViews.size === 0) {
@@ -544,13 +571,13 @@ export default class TaskHabitBlockPlugin extends Plugin {
         document.addEventListener("selectionchange", this.onSelectionChange);
 
         this.reminderTimer = window.setInterval(() => {
-            this.checkReminder();
+            void this.checkReminder();
             this.checkFeishuSync();
             void this.checkAutoBackup();
         }, 60_000);
         this.startupTimer = window.setTimeout(() => {
             this.startupTimer = null;
-            this.checkReminder();
+            void this.checkReminder();
             this.checkFeishuSync();
             void this.checkAutoBackup();
         }, 8000);
@@ -639,6 +666,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
         this.embeddedViews.clear();
         this.dashboard?.destroy();
         this.dashboard = null;
+        this.teardownReminderCenter();
         if (this.mobileShellInstance) {
             void unmount(this.mobileShellInstance);
             this.mobileShellInstance = null;
@@ -1186,6 +1214,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
                 throw {msg: this.t("standaloneMissing", "本地任务不存在或已被删除")};
             }
             await this.saveStandaloneTaskFile(updated);
+            this.reminderSnapshot = null;
             this.scheduleIcsRefresh(1200);
             return;
         }
@@ -1198,6 +1227,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
         if (response.code !== 0) {
             throw {msg: response.msg || this.t("writeFailed", "写入块失败")};
         }
+        this.reminderSnapshot = null;
         this.scheduleIcsRefresh(1200);
     }
 
@@ -1205,6 +1235,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
         if (row.storage === "standalone") {
             const file = await this.loadStandaloneTaskFile();
             await this.saveStandaloneTaskFile(removeStandaloneTask(file, row.id));
+            this.reminderSnapshot = null;
             this.scheduleIcsRefresh(1200);
             return;
         }
@@ -1212,6 +1243,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
         if (response.code !== 0) {
             throw {msg: response.msg || this.t("deleteFailed", "删除失败")};
         }
+        this.reminderSnapshot = null;
         this.scheduleIcsRefresh(1200);
     }
 
@@ -1265,7 +1297,22 @@ export default class TaskHabitBlockPlugin extends Plugin {
                 view.syncTaskViews();
             }
         }
+        if ("reminderLeadDays" in patch) {
+            this.reminderSnapshot = null;
         }
+        if (patch.reminderEnabled === false) {
+            this.activeReminders = [];
+            this.renderReminderCenter();
+        } else if (
+            patch.reminderEnabled === true
+            || "reminderTime" in patch
+            || "quietHoursEnabled" in patch
+            || "quietHoursStart" in patch
+            || "quietHoursEnd" in patch
+        ) {
+            window.setTimeout(() => { void this.checkReminder(); }, 150);
+        }
+    }
 
     /* -------------------------- 番茄钟专注 -------------------------- */
 
@@ -1912,6 +1959,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
             const now = new Date().toISOString();
             const record = {id: makeStandaloneId(), data, createdAt: now, updated: now};
             await this.saveStandaloneTaskFile(upsertStandaloneTask(file, record));
+            this.reminderSnapshot = null;
             this.scheduleIcsRefresh(1200);
             return {docId: "", docTitle: this.t("standaloneTaskSource", "本地任务"), storage: "standalone"};
         }
@@ -1968,6 +2016,7 @@ export default class TaskHabitBlockPlugin extends Plugin {
         if (Object.keys(settingsPatch).length > 0) {
             await this.updateSettings(settingsPatch);
         }
+        this.reminderSnapshot = null;
         return {docId, docTitle: docTitle || this.t("inboxDocTitle", "任务与习惯收件箱"), storage: "doc"};
     }
 
@@ -2148,53 +2197,170 @@ export default class TaskHabitBlockPlugin extends Plugin {
         }
     }
 
-    /** 每天首次到达设置的时间后，提醒今天到期 / 逾期 / 提前 N 天的任务与未打卡习惯。 */
-    private checkReminder(): void {
-        if (!this.reminderEnabled || window.siyuan?.config?.readonly) {
+    /** 每天到点提醒到期 / 逾期 / 提前 N 天任务与未打卡习惯；单任务按 remindTime 单独到点提醒。 */
+    private async checkReminder(): Promise<void> {
+        if (!this.reminderEnabled || this.reminding || window.siyuan?.config?.readonly) {
             return;
         }
         const now = new Date();
-        if (nowHHMM(now) < this.settings.reminderTime) {
+        const time = nowHHMM(now);
+        if (
+            this.settings.quietHoursEnabled
+            && isQuietHours(time, this.settings.quietHoursStart, this.settings.quietHoursEnd)
+        ) {
             return;
         }
         const today = todayISO(now);
-        const key = REMINDER_LOCAL_PREFIX + today;
-        try {
-            if (window.localStorage.getItem(key)) {
-                return;
-            }
-        } catch {
-            return;
-        }
-        void this.remindOnce(today, key);
-    }
-
-    private async remindOnce(today: string, key: string): Promise<void> {
-        if (this.reminding) {
-            return;
-        }
+        const nowMs = now.getTime();
         this.reminding = true;
         try {
-            const {rows} = await this.fetchRows();
-            const counts = collectReminderCounts(rows, today, this.settings.reminderLeadDays);
-            if (!hasReminderContent(counts)) {
-                return;
+            const snapshot = await this.loadReminderSnapshot(today);
+            let state = this.readReminderRuntimeState(nowMs);
+            let changed = false;
+            const dailyKey = dailyReminderKey(today);
+            const dailyReady = time >= this.settings.reminderTime
+                && isReminderReady(state, dailyKey, nowMs)
+                && hasReminderContent(snapshot.counts);
+            const dueTasks = snapshot.tasks.filter((item) =>
+                item.remindTime <= time && isReminderReady(state, item.key, nowMs));
+
+            if (dailyReady) {
+                state = markReminderDelivered(state, dailyKey, nowMs);
+                changed = true;
+                const body = this.reminderBody(snapshot.counts);
+                const title = this.t("desktopNotifyTitle", "任务与习惯提醒");
+                this.pushReminderNotice({key: dailyKey, kind: "daily", title, body});
+                this.showDesktopNotification(title, body, "task-habit-block-daily");
             }
-            try {
-                window.localStorage.setItem(key, "1");
-            } catch {
-                // localStorage 不可用时每次轮询都会再试一次，但不影响提示
+
+            for (const task of dueTasks) {
+                state = markReminderDelivered(state, task.key, nowMs);
+                changed = true;
+                const title = this.t("reminderTaskTitle", "任务提醒");
+                const body = fmt(
+                    this.t("reminderTaskBody", "{title} 今天 {time} 截止，记得处理。"),
+                    {title: task.title || this.t("unnamedTask", "未命名任务"), time: task.remindTime},
+                );
+                this.pushReminderNotice({key: task.key, kind: "task", title, body});
+                this.showDesktopNotification(title, body, `task-habit-block-task-${task.id}-${task.due}`);
             }
-            const body = this.reminderBody(counts);
-            const title = this.t("desktopNotifyTitle", "任务与习惯提醒");
-            if (!this.showDesktopNotification(title, body, "task-habit-block-daily")) {
-                showMessage(body, 8000, "info");
+
+            if (changed) {
+                this.writeReminderRuntimeState(state, nowMs);
             }
         } catch (error) {
             console.warn("[task-habit-block] reminder failed", error);
         } finally {
             this.reminding = false;
         }
+    }
+
+    private async loadReminderSnapshot(today: string): Promise<ReminderSnapshot> {
+        const now = Date.now();
+        const lead = this.settings.reminderLeadDays;
+        const cached = this.reminderSnapshot;
+        if (cached && cached.date === today && cached.leadDays === lead && now - cached.loadedAt < REMINDER_SNAPSHOT_TTL_MS) {
+            return cached;
+        }
+        const {rows} = await this.fetchRows();
+        const snapshot = {
+            date: today,
+            loadedAt: now,
+            leadDays: lead,
+            tasks: collectTaskReminders(rows, today),
+            counts: collectReminderCounts(rows, today, lead),
+        };
+        this.reminderSnapshot = snapshot;
+        return snapshot;
+    }
+
+    private readReminderRuntimeState(nowMs: number): ReminderRuntimeState {
+        try {
+            const raw = window.localStorage.getItem(REMINDER_RUNTIME_STORAGE);
+            const parsed = raw ? JSON.parse(raw) : null;
+            const state = pruneReminderRuntimeState(normalizeReminderRuntimeState(parsed), nowMs);
+            const today = todayISO(new Date(nowMs));
+            const dailyKey = dailyReminderKey(today);
+            if (typeof state.delivered[dailyKey] !== "number" && window.localStorage.getItem(LEGACY_REMINDER_LOCAL_PREFIX + today)) {
+                state.delivered[dailyKey] = nowMs;
+            }
+            return state;
+        } catch {
+            return emptyReminderRuntimeState();
+        }
+    }
+
+    private writeReminderRuntimeState(state: ReminderRuntimeState, nowMs: number): ReminderRuntimeState {
+        const pruned = pruneReminderRuntimeState(state, nowMs);
+        try {
+            window.localStorage.setItem(REMINDER_RUNTIME_STORAGE, JSON.stringify(pruned));
+        } catch {
+            // localStorage 不可用时只在本次会话生效
+        }
+        return pruned;
+    }
+
+    private pushReminderNotice(notice: ReminderNotice): void {
+        this.activeReminders = [
+            ...this.activeReminders.filter((item) => item.key !== notice.key),
+            notice,
+        ].slice(-4);
+        this.renderReminderCenter();
+    }
+
+    private renderReminderCenter(): void {
+        try {
+            if (this.reminderCenterInstance) {
+                void unmount(this.reminderCenterInstance);
+                this.reminderCenterInstance = null;
+            }
+            if (this.activeReminders.length === 0) {
+                return;
+            }
+            this.reminderCenterInstance = mount(ReminderCenter, {
+                target: document.body,
+                props: {
+                    items: [...this.activeReminders],
+                    t: (key: string, fallback: string) => this.t(key, fallback),
+                    onSnooze: (key: string, minutes: number) => this.snoozeActiveReminder(key, minutes),
+                    onDismiss: (key: string) => this.dismissActiveReminder(key),
+                    onOpen: (key: string) => this.openReminderNotice(key),
+                },
+            });
+        } catch (error) {
+            console.warn("[task-habit-block] render reminder center failed", error);
+        }
+    }
+
+    private dismissActiveReminder(key: string): void {
+        this.activeReminders = this.activeReminders.filter((item) => item.key !== key);
+        this.renderReminderCenter();
+    }
+
+    private snoozeActiveReminder(key: string, minutes: number): void {
+        const nowMs = Date.now();
+        const next = snoozeReminderState(this.readReminderRuntimeState(nowMs), key, minutes, nowMs);
+        this.writeReminderRuntimeState(next, nowMs);
+        this.activeReminders = this.activeReminders.filter((item) => item.key !== key);
+        this.renderReminderCenter();
+        const message = minutes >= 60
+            ? this.t("reminderSnoozedHour", "已稍后提醒 1 小时")
+            : fmt(this.t("reminderSnoozed", "已稍后提醒 {n} 分钟"), {n: minutes});
+        showMessage(message, 2600, "info");
+    }
+
+    private openReminderNotice(key: string): void {
+        this.activeReminders = this.activeReminders.filter((item) => item.key !== key);
+        this.renderReminderCenter();
+        this.openDashboard();
+    }
+
+    private teardownReminderCenter(): void {
+        if (this.reminderCenterInstance) {
+            void unmount(this.reminderCenterInstance);
+            this.reminderCenterInstance = null;
+        }
+        this.activeReminders = [];
     }
 
     /* -------------------------- 飞书任务 / 日程同步 -------------------------- */

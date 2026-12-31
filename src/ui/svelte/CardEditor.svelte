@@ -188,7 +188,7 @@ function handleKeydown(event: KeyboardEvent): void {
                 <span class="thb-editor__label">{t("taskRemindTimeLabel", "提醒时间")}</span>
                 <div class="thb-editor__controls">
                     <input type="time" class="thb-input thb-input--time" data-field="remindTime" step="60" value={form.remindTime} oninput={(event) => handleFormInput("remindTime", event)} />
-                    <span class="thb-editor__hint">{t("taskRemindTimeHint", "留空沿用默认提醒时间")}</span>
+                    <span class="thb-editor__hint">{t("taskRemindTimeHint", "留空按每天汇总提醒；设置后到点单独提醒")}</span>
                 </div>
             </div>
             <div class="thb-editor__row">

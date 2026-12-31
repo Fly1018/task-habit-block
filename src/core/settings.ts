@@ -14,7 +14,13 @@ import {DEFAULT_FEISHU_SETTINGS, normalizeFeishuSettings, type FeishuSettings} f
 import {normalizeDependencyIds, normalizeQuantity, normalizeRemindTime, normalizeSubtasks, type ThKind, type ThPriority, type ThQuantity, type ThRepeat, type ThSubtask} from "./model";
 import {DEFAULT_POMODORO_SETTINGS, normalizePomodoroSettings, type PomodoroSettings} from "./pomodoro";
 import {normalizeProjects, type ThProject} from "./projects";
-import {normalizeReminderLeadDays, normalizeReminderTime} from "./reminder";
+import {
+    DEFAULT_QUIET_HOURS_END,
+    DEFAULT_QUIET_HOURS_START,
+    normalizeReminderClock,
+    normalizeReminderLeadDays,
+    normalizeReminderTime,
+} from "./reminder";
 import {normalizeReportConfig, type ReportConfig} from "./report";
 import {
     DEFAULT_TASK_DENSITY,
@@ -108,6 +114,12 @@ export interface PluginSettings {
     reminderTime: string;
     /** 桌面提醒按截止日期提前几天（0–7，v0.23） */
     reminderLeadDays: number;
+    /** 桌面提醒免打扰时段开关 */
+    quietHoursEnabled: boolean;
+    /** 免打扰开始时间（HH:mm，支持跨午夜） */
+    quietHoursStart: string;
+    /** 免打扰结束时间（HH:mm） */
+    quietHoursEnd: string;
     /** 手动挑选的「今日重点」任务，只在 focusDate 当天有效 */
     focusDate?: ISODate;
     focusIds: string[];
@@ -311,6 +323,9 @@ export const defaultSettings = (): PluginSettings => ({
     reminderEnabled: true,
     reminderTime: "09:00",
     reminderLeadDays: 0,
+    quietHoursEnabled: false,
+    quietHoursStart: DEFAULT_QUIET_HOURS_START,
+    quietHoursEnd: DEFAULT_QUIET_HOURS_END,
     focusIds: [],
     savedFilters: [],
     reports: [],
@@ -422,6 +437,9 @@ export const normalizeSettings = (input: unknown): PluginSettings => {
         reminderEnabled: raw.reminderEnabled !== false,
         reminderTime: normalizeReminderTime(raw.reminderTime),
         reminderLeadDays: normalizeReminderLeadDays(raw.reminderLeadDays),
+        quietHoursEnabled: raw.quietHoursEnabled === true,
+        quietHoursStart: normalizeReminderClock(raw.quietHoursStart, DEFAULT_QUIET_HOURS_START),
+        quietHoursEnd: normalizeReminderClock(raw.quietHoursEnd, DEFAULT_QUIET_HOURS_END),
         ...(typeof raw.focusDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.focusDate) ? {focusDate: raw.focusDate} : {}),
         focusIds,
         savedFilters: normalizeSavedFilters(raw.savedFilters),

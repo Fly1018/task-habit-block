@@ -18177,3 +18177,161 @@ button.thb-badge--dependency:hover {
         display: none;
     }
 }
+
+/* ---------- 桌面提醒：单任务到点 / 免打扰 / 稍后提醒 ---------- */
+.thb-settings-reminder__quiet {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--thb-line);
+}
+.thb-settings-reminder__quiet .thb-settings-rows.is-disabled {
+    opacity: 0.55;
+}
+
+.thb-reminder-center {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 100000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(360px, calc(100vw - 32px));
+    pointer-events: none;
+    font-family: var(--b3-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+
+.thb-reminder-toast {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--b3-border-color, rgba(120, 130, 150, 0.28));
+    border-left: 3px solid var(--b3-theme-primary, #4f6ef7);
+    border-radius: 14px;
+    background: var(--b3-theme-background, #ffffff);
+    color: var(--b3-theme-on-background, #1f2430);
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22);
+    animation: thb-reminder-in 0.18s ease-out;
+}
+
+.thb-reminder-toast--task {
+    border-left-color: #f59e0b;
+}
+
+@keyframes thb-reminder-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.thb-reminder-toast__head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.thb-reminder-toast__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+}
+
+.thb-reminder-toast__title:hover {
+    color: var(--b3-theme-primary, #4f6ef7);
+}
+
+.thb-reminder-toast__icon {
+    flex: none;
+}
+
+.thb-reminder-toast__close {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--b3-theme-on-surface, #6b7280);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.thb-reminder-toast__close:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.thb-reminder-toast__body {
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--b3-theme-on-surface, #6b7280);
+    word-break: break-word;
+}
+
+.thb-reminder-toast__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+}
+
+.thb-reminder-toast__btn {
+    flex: 1 1 auto;
+    min-height: 28px;
+    padding: 4px 9px;
+    border: 1px solid var(--b3-border-color, rgba(120, 130, 150, 0.28));
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.thb-reminder-toast__btn:hover {
+    border-color: var(--b3-theme-primary, #4f6ef7);
+    background: color-mix(in srgb, var(--b3-theme-primary, #4f6ef7) 8%, transparent);
+}
+
+.thb-reminder-toast__btn--primary {
+    border-color: transparent;
+    background: var(--b3-theme-primary, #4f6ef7);
+    color: var(--b3-theme-on-primary, #ffffff);
+}
+
+.thb-reminder-toast__btn--primary:hover {
+    background: color-mix(in srgb, var(--b3-theme-primary, #4f6ef7) 86%, #000000);
+}
+
+@media (max-width: 720px) {
+    .thb-reminder-center {
+        right: 12px;
+        left: 12px;
+        bottom: 12px;
+        width: auto;
+    }
+}

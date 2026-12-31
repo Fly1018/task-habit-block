@@ -248,7 +248,7 @@ export function applyDetected(result: {date?: string; time?: string; cleanTitle?
                                 class="thb-input thb-input--time"
                                 data-qa-field="remindTime"
                                 step="60"
-                                title={t("taskRemindTimeHint", "留空沿用默认提醒时间")}
+                                title={t("taskRemindTimeHint", "留空按每天汇总提醒；设置后到点单独提醒")}
                                 bind:value={remindTime}
                             />
                         </label>

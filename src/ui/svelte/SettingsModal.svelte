@@ -11,7 +11,14 @@ import FeishuSettings, {type FeishuFormValues, type FeishuStatusValues} from "./
 interface SettingsPage {
     t: TFunc;
     page: string;
-    reminder: {reminderEnabled: boolean; reminderTime: string; reminderLeadDays: number};
+    reminder: {
+        reminderEnabled: boolean;
+        reminderTime: string;
+        reminderLeadDays: number;
+        quietHoursEnabled: boolean;
+        quietHoursStart: string;
+        quietHoursEnd: string;
+    };
     permission: DesktopPermission | "unsupported";
     pomodoro: PomodoroSettingsData;
     misc: {
